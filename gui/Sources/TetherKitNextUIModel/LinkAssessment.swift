@@ -9,22 +9,17 @@ import TetherKitNextIPC
 /// without a DHCP server and never with a route to the internet. Treating those
 /// as a failed phone connection is wrong and alarming.
 ///
-/// ★ Deliberately not persisted ★
-///
-///   The assessment is recomputed from the current state on every poll and is
-///   never stored per device. A label that stuck would misfire: a phone that is
-///   slow to bring its upstream up, or slow to hand out a lease, would be
-///   remembered as "local" and handled that way next time. Instead:
-///   * Only facts the link itself reports count: a DHCP lease, whether it
-///     names a router, the device's own address seen on the wire. Internet
-///     reachability is never probed, so a phone whose Wi-Fi or mobile data is
-///     slow or down is still "internet-capable" (it has a router) and is not
-///     mistaken for a local device.
-///   * A grace period covers slow DHCP servers before "no address" is said.
-///   * Everything is re-evaluated live: a lease that arrives late flips the
-///     assessment to `.internet` by itself, with no user action.
-///   * Actions offered for local links (a temporary address) apply to the
-///     current session only and never change the saved network settings.
+/// The assessment is not persisted. It is recomputed from the current state on every poll and never stored per
+/// device, because a label that stuck would misfire: a phone that is slow to bring its upstream up, or slow
+/// to hand out a lease, would be remembered as "local" and handled that way next time (AGENTS.md pitfall 34).
+///   - Only facts the link itself reports count: a DHCP lease, whether it names a router, the device's own
+///     address seen on the wire. Internet reachability is never probed, so a phone whose Wi-Fi or mobile
+///     data is slow or down is still "internet-capable" (it has a router) and is not mistaken for a local device.
+///   - A grace period covers slow DHCP servers before "no address" is said.
+///   - Everything is re-evaluated live: a lease that arrives late flips the assessment to `.internet` by
+///     itself, with no user action.
+///   - Actions offered for local links (a temporary address) apply to the current session only and never
+///     change the saved network settings.
 public enum LinkAssessment: Equatable, Sendable {
     /// No session is running.
     case notConnected

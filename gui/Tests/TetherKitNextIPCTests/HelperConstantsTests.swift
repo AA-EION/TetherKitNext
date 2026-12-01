@@ -4,12 +4,12 @@ import XCTest
 
 /// Encoding/decoding and comparison of the helper version string.
 ///
-/// * What these cases pin down *
-///   "Which version the installed component is" is the only fact the App can ask for (`helperVersion` is the method that even an old component
-///   will certainly answer), and the following two judgments both rely on it: a protocol mismatch must be stopped at the guidance page,
-///   and a version mismatch must light up "Update privileged component". A parsing mistake manifests as **silently not reporting** --
-///   either treating an old component as new (the user keeps running the pre-upgrade library), or popping up every day an update hint that
-///   does nothing when clicked. Neither gives any error, and only test cases can guard against them.
+/// What these cases pin down: which version the running component is is the only fact the app can ask for
+/// (`helperVersion` is the method every component answers), and two judgments rely on it. A protocol mismatch
+/// must be stopped at the setup page, and a version mismatch must light up "Restart background component".
+/// A parsing mistake means silently not reporting: either treating an old component as new (the user keeps
+/// running the old library), or showing an update hint every day that does nothing when clicked. Neither
+/// gives any error, so only test cases guard against them.
 final class HelperConstantsTests: XCTestCase {
 
     // MARK: - Encoding/decoding
@@ -22,7 +22,8 @@ final class HelperConstantsTests: XCTestCase {
         XCTAssertEqual(version, "TetherKitNext 0.1.4 (C++23, macOS 13.3+)")
     }
 
-    /// The string returned by an old component has no separator -- this is exactly the kind of component to be recognized, with the revision number recorded as 0.
+    /// The string returned by an old component has no separator; it must still be recognized, with the revision
+    /// recorded as 0.
     func testDecodeLegacyVersionWithoutRevision() {
         let (revision, version, _) =
             HelperConstants.decodeVersion("TetherKitNext 0.1.2 (C++23, macOS 13.3+)")
@@ -70,15 +71,16 @@ final class HelperConstantsTests: XCTestCase {
             HelperConstants.semanticVersion(of: "TetherKitNext 0.1.4 (C++23, macOS 13.3+)"), "0.1.4")
     }
 
-    /// The other two numbers in the string (the C++ standard, the minimum macOS version) must not be taken as the version number:
-    /// the former has no dot, and the latter comes after the version number.
+    /// The other two numbers in the string (the C++ standard, the minimum macOS version) must not be taken as the
+    /// version number: the former has no dot, and the latter comes after the version number.
     func testSemanticVersionIgnoresBuildConfigurationNumbers() {
         let text = "TetherKitNext 1.0.0 (C++23, macOS 13.3+)"
         XCTAssertEqual(HelperConstants.semanticVersion(of: text), "1.0.0")
     }
 
-    /// Differing only in build configuration (the same version rebuilt with different compile options) **does not count** as a version mismatch --
-    /// this is why the whole string is not compared directly: otherwise a false alarm that does not go away even when clicked would appear.
+    /// Differing only in build configuration (the same version rebuilt with different compile options) does not
+    /// count as a version mismatch. This is why the whole string is not compared: it would raise a false alarm
+    /// that does not go away when clicked.
     func testSemanticVersionEqualAcrossBuildConfigurations() {
         let installed = HelperConstants.semanticVersion(of: "TetherKitNext 0.1.4 (C++23, macOS 13.3+)")
         let bundled = HelperConstants.semanticVersion(of: "TetherKitNext 0.1.4 (C++26, macOS 15.0+)")
@@ -95,16 +97,16 @@ final class HelperConstantsTests: XCTestCase {
         XCTAssertEqual(bundled, "0.1.4")
     }
 
-    /// When it cannot be parsed, fall back to the whole string: better a false alarm (a superfluous update hint) than a missed one
-    /// (the user keeps running the old component without knowing it).
+    /// When it cannot be parsed, fall back to the whole string: a false alarm (a superfluous update hint) is
+    /// better than a missed one (the user keeps running the old component without knowing it).
     func testSemanticVersionFallsBackToWholeString() {
         XCTAssertEqual(HelperConstants.semanticVersion(of: "  TetherKitNext dev  "), "TetherKitNext dev")
         XCTAssertNotEqual(HelperConstants.semanticVersion(of: "TetherKitNext dev-a"),
                           HelperConstants.semanticVersion(of: "TetherKitNext dev-b"))
     }
 
-    /// After installation, comparing it to itself must be consistent -- once this turns red, the UI would show a
-    /// dead-loop hint of "component needs updating" that is still there after updating.
+    /// The running component compared to itself must be consistent; if this turns red, the UI would show a
+    /// "component needs updating" hint that never goes away.
     func testSemanticVersionIsStableForSameInput() {
         let text = "TetherKitNext 0.1.4 (C++23, macOS 13.3+)"
         XCTAssertEqual(HelperConstants.semanticVersion(of: text),

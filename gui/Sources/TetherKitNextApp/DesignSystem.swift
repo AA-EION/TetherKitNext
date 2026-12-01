@@ -3,18 +3,19 @@ import TetherKitNextIPC
 
 /// The design language of the UI.
 ///
-/// Centralizes spacing, corner radii, colors and a few reusable containers, with a single purpose: **make each visual decision
-/// only once**. Magic numbers scattered across the various Views gradually drift out of shape as new panels are added, and no automated
-/// means can detect this kind of drift.
+/// Centralizes spacing, corner radii, colors and a few reusable containers so each visual decision is made once.
+/// Magic numbers scattered across the views drift out of shape as panels are added, and no automated check
+/// detects that kind of drift.
 enum Design {
     // MARK: - Sizes
 
-    /// The spacing ladder. Advances in multiples of 4 -- from the same source as the internal padding of system controls, so mixing them does not misalign.
+    /// The spacing ladder, in multiples of 4: the same source as the internal padding of system controls, so mixing
+    /// them does not misalign.
     enum Spacing {
         static let tight: CGFloat = 6
         static let small: CGFloat = 10
-        /// The gutter between cards and between the two columns. The whole page must fit on one screen, and the card spacing is the first
-        /// place to economize -- it occurs the most times and its information density is zero.
+        /// The gutter between cards and between the two columns. The whole page must fit on one screen, and card
+        /// spacing is the first place to economize: it occurs the most times and carries no information.
         static let gutter: CGFloat = 12
         static let medium: CGFloat = 16
         static let large: CGFloat = 24
@@ -28,9 +29,8 @@ enum Design {
         static let control: CGFloat = 10
     }
 
-    /// Window sizes. The window is a sidebar + one detail page, so the minimum
-    /// only has to fit the widest single page (the static-IP form: two
-    /// "label + 255.255.255.255" fields side by side) next to the sidebar.
+    /// Window sizes. The window is a sidebar + one detail page, so the minimum only has to fit the widest single
+    /// page (the static-IP form: two "label + 255.255.255.255" fields side by side) next to the sidebar.
     enum Window {
         static let minWidth: CGFloat = 820
         static let minHeight: CGFloat = 600
@@ -42,8 +42,8 @@ enum Design {
 
     // MARK: - Status colors
 
-    /// The accent color corresponding to the session state. The whole UI's color scheme is driven by it -- the user knows what the situation is
-    /// at a glance of the color, without needing to read text.
+    /// The accent color for the session state. The whole UI's color scheme is driven by it, so the situation is
+    /// clear at a glance without reading text.
     static func accent(for state: RunState) -> Color {
         switch state {
         case .idle, .stopped: return .secondary
@@ -53,9 +53,8 @@ enum Design {
         }
     }
 
-    /// The fill of the connected power button. White text on it must stay at
-    /// least 4.5:1 (WCAG AA): system green is only ~2.2:1. The light end is
-    /// #1D8639 (4.6:1 with white), the dark end #17702F.
+    /// The fill of the connected power button. White text on it must stay at least 4.5:1 (WCAG AA): system green
+    /// is only ~2.2:1. The light end is #1D8639 (4.6:1 with white), the dark end #17702F.
     static let connectedGreen = Color(red: 23 / 255, green: 112 / 255, blue: 47 / 255)
     static let connectedGreenLight = Color(red: 29 / 255, green: 134 / 255, blue: 57 / 255)
 
@@ -97,7 +96,7 @@ enum Design {
 
 // MARK: - Reusable containers
 
-/// The card container. All content panels wrap themselves in it, guaranteeing consistent corner radii, padding and strokes.
+/// The card container. All content panels wrap themselves in it for consistent corner radii, padding and strokes.
 struct Card<Content: View>: View {
     var title: String?
     var systemImage: String?
@@ -139,16 +138,13 @@ struct Card<Content: View>: View {
 
 // MARK: - Liquid Glass
 //
-// Apple's guidance for Liquid Glass (macOS 26): glass belongs to the
-// *navigation and control* layer that floats above content — sidebars,
-// toolbars, the primary action, status chrome — not to every content card.
-// So the sidebar and toolbar get it from the system automatically; the status
-// hero, primary buttons and menu bar controls use it explicitly; content
-// cards stay on a quiet material surface that the glass refracts.
+// Apple's guidance for Liquid Glass (macOS 26): glass belongs to the navigation and control layer that
+// floats above content (sidebars, toolbars, the primary action, status chrome), not to every content card.
+// So the sidebar and toolbar get it from the system automatically; the status hero, primary buttons and menu
+// bar controls use it explicitly; content cards stay on a quiet material surface that the glass refracts.
 //
-// Every API is gated twice: `#if compiler(>=6.2)` so the package still builds
-// with an older toolchain, and `#available(macOS 26, *)` so the app runs on
-// macOS 14/15 with the material look.
+// Every API is gated twice: `#if compiler(>=6.2)` so the package still builds with an older toolchain, and
+// `#available(macOS 26, *)` so the app runs on macOS 14/15 with the material look.
 
 extension View {
     /// Quiet surface for content cards.
@@ -294,12 +290,13 @@ struct StatusBadge: View {
 
 // MARK: - Formatting
 
-/// The formatting of all numeric values on the UI goes through here, avoiding the same quantity being displayed looking different in different panels.
+/// The formatting of all numeric values in the UI goes through here, so the same quantity looks the same in every
+/// panel.
 enum Format {
     /// Rate. Automatically picks the unit among bps, kbps, Mbps, Gbps (SI prefixes: lowercase k).
     ///
-    /// Bits rather than bytes: the industry convention for network throughput is bits, consistent with the figures the user sees on routers and
-    /// at carriers.
+    /// Bits rather than bytes: the industry convention for network throughput is bits, matching the figures on
+    /// routers and from carriers.
     static func bitrate(_ bitsPerSecond: Double) -> String {
         let units: [(threshold: Double, suffix: String, divisor: Double)] = [
             (1_000_000_000, "Gbps", 1_000_000_000),
@@ -314,8 +311,8 @@ enum Format {
 
     /// Cumulative byte count.
     static func bytes(_ value: UInt64) -> String {
-        // ByteCountFormatter renders 0 as "Zero KB" (its localized behavior),
-        // which looks especially abrupt in a row of numbers, so it is handled separately.
+        // ByteCountFormatter renders 0 as "Zero KB" (its localized behavior), which looks abrupt in a row of
+        // numbers, so it is handled separately.
         guard value > 0 else { return "0 B" }
         let formatter = ByteCountFormatter()
         formatter.countStyle = .binary
@@ -329,9 +326,8 @@ enum Format {
         return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
     }
 
-    /// Fixed-width rate for the menu bar (upstream issue #1): always three
-    /// significant characters plus a unit, so the status item does not jump
-    /// around as the rate changes between 1K and 100K.
+    /// Fixed-width rate for the menu bar: always three significant characters plus a unit, so the status item
+    /// does not jump around as the rate changes between 1K and 100K.
     static func compactBitrate(_ bitsPerSecond: Double) -> String {
         RateFormat.compact(bitsPerSecond)
     }
@@ -342,8 +338,8 @@ enum Format {
             : String(format: "%.0f", max(0, value))
     }
 
-    // DateFormatter is not Sendable, but formatting with a fixed format on an
-    // unmutated instance is thread-safe on every supported macOS.
+    // DateFormatter is not Sendable, but formatting with a fixed format on an unmutated instance is thread-safe
+    // on every supported macOS.
     nonisolated(unsafe) private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss.SSS"

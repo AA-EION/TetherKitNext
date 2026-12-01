@@ -1,11 +1,12 @@
 import SwiftUI
 import TetherKitNextIPC
 
-/// The log panel. Resident at the bottom of the right column, consuming all the height left over by the two-column layout -- the larger the window the more
-/// can be seen, rather than being folded up waiting for the user to expand it (the old version's folding was a compromise a single-column layout could not fit).
+/// The log panel. Resident at the bottom of the right column, consuming all the height left over by the
+/// two-column layout: the larger the window, the more can be seen, instead of being folded up until the
+/// user expands it.
 ///
-/// When something goes wrong it is the only useful thing, so three things were done: filterable by level, automatic scroll to the bottom,
-/// and one-click copy of everything (users can paste it directly when reporting an issue).
+/// When something goes wrong it is the only useful thing, so it can be filtered by level, scrolls to the
+/// bottom automatically, and copies everything with one click (users can paste it directly into an issue report).
 struct LogCard: View {
     @Bindable var model: AppModel
     @State private var autoScroll = true
@@ -75,21 +76,22 @@ struct LogCard: View {
                 .padding(Design.Spacing.small)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            // Flexible height: consumes the remaining space of the right column. The minimum guarantees that in extreme cases (window pressed to the minimum,
-            // the cards above all in their tallest state) a few lines can still be seen, rather than being squeezed into a slit.
-            // 90 ~= four lines -- the whole page's budget is "fits even in the minimum window (content height 700)",
-            // and after the left column gained the privileged-component management row, this is the only reasonable stretch-absorbing layer.
+            // Flexible height: consumes the remaining space of the right column. The minimum guarantees that in extreme
+            // cases (window at its minimum, the cards above all in their tallest state) a few lines can still be seen
+            // instead of a slit. 90 ~= four lines; the whole page's budget is "fits in the minimum window (content
+            // height 700)", and this is the only reasonable stretch-absorbing layer in the left column's management
+            // row.
             //
-            // idealHeight must be pinned: outside the whole page there is a backstop ScrollView, which measures content
-            // using ideal sizes, and the ideal height of a nested ScrollView = the height of all logs expanded
-            // -- if not pinned, once there are many logs the whole page gets stretched open, and scrolling comes back.
+            // idealHeight must be pinned: a backstop ScrollView outside the whole page measures content by ideal sizes,
+            // and the ideal height of a nested ScrollView is the height of all logs expanded. Unpinned, many logs would
+            // stretch the whole page open and bring scrolling back.
             .frame(minHeight: 90, idealHeight: 90, maxHeight: .infinity)
             .background(.quaternary.opacity(0.35),
                         in: RoundedRectangle(cornerRadius: Design.Radius.control))
             // Without the clip, rows scrolled past the edge draw over the rounded corners.
             .clipShape(RoundedRectangle(cornerRadius: Design.Radius.control))
-            // No animation: at several lines a second, each new animated scroll interrupts
-            // the previous one and the view jitters.
+            // No animation: at several lines a second, each new animated scroll interrupts the previous one and the
+            // view jitters.
             .onChange(of: model.filteredLogs.last?.id) { _, newValue in
                 guard autoScroll, let newValue else { return }
                 proxy.scrollTo(newValue, anchor: .bottom)

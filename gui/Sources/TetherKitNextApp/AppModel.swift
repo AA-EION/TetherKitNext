@@ -21,9 +21,9 @@ struct ThroughputSample: Identifiable, Equatable {
 
 /// Consecutive repeated logs are folded into one.
 ///
-/// Periodic paths (such as device enumeration once every 2 seconds) flood the same sentence into a whole column, drowning the lines that really
-/// carry information; folding into "one line x N" carries the same information. The id is taken from the first entry -- repeats only update the
-/// count and timestamp, and the row's identity stays unchanged, so the list need not rebuild whole rows.
+/// Periodic paths (such as device enumeration every 2 seconds) would otherwise fill the whole column with
+/// the same sentence and drown the informative lines. The id comes from the first entry; repeats only update
+/// the count and timestamp, so the row keeps its identity and the list need not rebuild it.
 struct CollapsedLogEntry: Identifiable {
     let first: LogEntry
     private(set) var latest: LogEntry
@@ -36,7 +36,8 @@ struct CollapsedLogEntry: Identifiable {
 
     var id: UUID { first.id }
 
-    /// Only entries identical apart from the timestamp count as repeats -- messages carrying changing values (addresses, counts) should stay on separate lines.
+    /// Only entries identical apart from the timestamp count as repeats: messages that carry changing values
+    /// (addresses, counts) stay on separate lines.
     func matches(_ entry: LogEntry) -> Bool {
         entry.level == first.level && entry.thread == first.thread
             && entry.message == first.message
@@ -48,15 +49,15 @@ struct CollapsedLogEntry: Identifiable {
     }
 }
 
-/// The reachability of the helper. The UI uses it to decide between "show install guidance" and "work normally".
+/// The reachability of the helper. The UI uses it to choose between the setup steps and normal operation.
 enum HelperAvailability: Equatable {
     case unknown
     case available(version: String)
     case missing(reason: String)
-    /// The installed helper is older (or newer) than the current App, and the XPC interface does not match.
+    /// The installed helper speaks a different XPC protocol revision than this app.
     ///
-    /// A separate state rather than merged into missing: the remedies for the two cases differ,
-    /// one being "go install" and the other "go reinstall", and the hint text must be able to tell them apart.
+    /// A separate state rather than part of `missing`: the setup page must tell "not registered" apart from
+    /// "registered but incompatible".
     case outdated(installed: Int, expected: Int)
 
     var isAvailable: Bool {
@@ -65,22 +66,16 @@ enum HelperAvailability: Equatable {
     }
 }
 
-/// The installed privileged component is not the same version as the one the App bundles.
+/// The running background component differs in version or build from the one this app bundles.
 ///
-/// * Division of labor with `HelperAvailability.outdated` *
-///   That one is about a **protocol mismatch**: the method signatures are no longer consistent, and calling further would either hang or crash,
-///   so it must be stopped at the install guidance page. This one is about **the protocol still being compatible but the version differing** --
-///   the component works as usual, but it still contains the pre-upgrade libtetherkitnext, and the problems fixed in the new version have not been fixed
-///   at all on the side that really does the work (`brew upgrade` only replaces the .app and cannot touch
-///   /Library/PrivilegedHelperTools).
-///
-///   So it does not block the way, and only lights up an "Update privileged component" in the management row. For versions where the protocol number is unchanged
-///   (like 0.1.4 -> 0.1.5) there used to be no hint at all, and the only sign the user could notice was
-///   "the bug the release notes say was fixed is still there".
+/// After the app is replaced the daemon keeps running the old binary until it is restarted. The protocol is
+/// still compatible, so the app keeps working and offers "Restart background component". This differs from
+/// `HelperAvailability.outdated`, where the protocol itself does not match and further calls would hang or
+/// crash, so the UI stops at the setup page.
 struct HelperVersionMismatch: Equatable {
-    /// The installed one, taking only the version number (such as `"0.1.3"`).
+    /// The running component's version, e.g. `"0.1.3"`.
     let installed: String
-    /// The one the App bundles -- the version that will be installed after the button is clicked.
+    /// The version this app bundles, which the restart brings in.
     let expected: String
 }
 
@@ -89,53 +84,51 @@ enum UpdateCheckResult: Equatable {
     case upToDate(current: String)
     case updateAvailable(UpdateChecker.Release)
     case failed(String)
-    /// A development build (the bare executable from `swift run`) has no version number and cannot be compared.
+    /// A development build (the bare executable from `swift run`) has no version number to compare.
     case unavailable
 }
 
 /// All of the UI's state and actions.
 ///
-/// * Why everything goes through the helper rather than the App calling the library itself *
-///   The App runs as an ordinary user, and creating feth and opening BPF both need root, so a session can only run inside
-///   the helper. Device enumeration and the environment preflight, although they need no root, also go uniformly through the helper -- once a session is running
-///   the device is held exclusively by the helper, and the App reading it again would only get inconsistent results.
+/// Everything goes through the helper rather than calling the library directly. The app runs as an ordinary
+/// user, and creating feth and opening BPF need root, so a session can only run inside the helper. Device
+/// enumeration and the environment preflight need no root but also go through it: while a session runs the
+/// helper holds the device exclusively, so reading it from the app would give inconsistent results.
 @Observable
 @MainActor
 final class AppModel {
     // MARK: - State exposed to the UI
 
     private(set) var helperAvailability: HelperAvailability = .unknown
-    /// The two version numbers when the installed component and the App version do not match; nil when consistent (or not yet probed).
+    /// The two version numbers when the running component differs from this app; nil when they match or are unknown.
     private(set) var helperVersionMismatch: HelperVersionMismatch?
     private(set) var environment: EnvironmentReport?
     private(set) var devices: [DeviceDescriptor] = []
     private(set) var status: SessionStatus = .idle
-    /// Why the last session failed, kept after the daemon reports `.idle` again
-    /// (see `SessionFailure`). Cleared by `dismissFailure()` or a new session.
+    /// Why the last session failed, kept after the daemon reports `.idle` again (see `SessionFailure`).
+    /// Cleared by `dismissFailure()` or a new session.
     private(set) var lastFailure: SessionFailure?
     private(set) var networkState: NetworkState = .empty
     private(set) var throughput: ThroughputSample = .zero
     private(set) var throughputHistory: [ThroughputSample] = []
     private(set) var logs: [LogEntry] = []
     private(set) var droppedLogCount: UInt64 = 0
-    /// The daemon is registered but the user has not approved it in System
-    /// Settings › Login Items yet.
+    /// The daemon is registered but the user has not approved it in System Settings › Login Items yet.
     private(set) var helperNeedsApproval = false
-    /// `installHelper()` is restarting the daemon; it is briefly unreachable.
+    /// `installHelper()` is restarting the daemon, which is briefly unreachable.
     private var isRestartingHelper = false
     /// State of the `/usr/local/bin/tetherkitnext-cli` link.
     private(set) var commandLineToolState: CommandLineToolState = .current
 
-    /// The one the user selected in the device list. nil means "use the first one found".
+    /// The device selected in the list; nil means the first one found.
     var selectedDeviceID: String?
     /// The user-adjustable part of the session configuration.
     var requestedMTU: UInt32 = 1500
     var adoptDeviceMAC: Bool = true
     /// The network configuration form.
     ///
-    /// Persisted, so a choice like "route all traffic through this interface"
-    /// sticks across launches and the automatic configuration on Connect
-    /// applies it every time.
+    /// Persisted, so a choice like "route all traffic through this interface" sticks across launches and
+    /// applies on every Connect.
     var networkConfiguration: NetworkConfiguration = .dhcp {
         didSet {
             guard networkConfiguration != oldValue,
@@ -153,12 +146,12 @@ final class AppModel {
         networkConfiguration = stored
     }
 
-    /// The UI language preference. Changing it does **three** things at once: switches the Swift-side message table, pushes the language to
-    /// libtetherkitnext (otherwise another language would get mixed into the log card), and then pushes it to the helper (which runs as root
-    /// under launchd and cannot see the user's language preference).
+    /// The UI language preference. Changing it updates three places: the Swift message table, libtetherkitnext
+    /// (otherwise the log card mixes languages) and the helper (root under launchd, so it cannot see the user's
+    /// preference).
     ///
-    /// `didSet` also increments `languageRevision` -- messages are looked up from a global table,
-    /// and SwiftUI has no way to know they changed, so this value is used to rebuild the whole view tree once.
+    /// `didSet` also increments `languageRevision`: messages come from a global table that SwiftUI cannot
+    /// observe, so the revision forces one rebuild of the view tree.
     var languagePreference: LanguagePreference = .system {
         didSet {
             guard languagePreference != oldValue else { return }
@@ -166,30 +159,29 @@ final class AppModel {
         }
     }
 
-    /// How many times the language has changed. `.id(model.languageRevision)` is attached at the view root, and it triggers the rebuild.
+    /// How many times the language has changed. `.id(model.languageRevision)` on the view root triggers the rebuild.
     private(set) var languageRevision = 0
 
-    /// Waiting for some privileged operation to complete -- the UI uses it to disable buttons and show progress.
+    /// A privileged operation is in progress; the UI disables buttons and shows progress.
     private(set) var isBusy: Bool = false
-    /// A start request is in flight (authorization, enumeration, the daemon call)
-    /// before the session itself reports `.starting`. Distinct from `isBusy`,
-    /// which other actions (restarting the background component) set too.
+    /// A start request is in flight (authorization, enumeration, the daemon call) before the session itself
+    /// reports `.starting`. Distinct from `isBusy`, which other actions (restarting the background component)
+    /// also set.
     private(set) var isStartingSession = false
-    /// An error that needs to be popped up to the user.
+    /// An error to show to the user.
     var alertMessage: String? {
         didSet {
-            // The alert is attached to the main window. In menu-bar-only mode (window ordered
-            // out) a failure from the menu bar panel's Connect would otherwise stay invisible
-            // until the window is next opened, so bring the window up to show it.
+            // The alert is attached to the main window. In menu-bar-only mode (window ordered out) a failure from the
+            // menu bar panel's Connect would stay invisible until the window is next opened, so bring the window up.
             if alertMessage != nil, MainWindowController.shared?.isVisible == false {
                 MainWindowController.shared?.present()
             }
         }
     }
 
-    /// The known new version. Drives the "new version available" hint in the management row; nil = none or never checked.
+    /// The known new version. Drives the "new version available" hint in Settings; nil = none or never checked.
     private(set) var availableUpdate: UpdateChecker.Release?
-    /// The popup of the manual "check for updates" result. Set back to nil when the view dismisses the popup.
+    /// The result of the manual "check for updates" popup; set back to nil when the view dismisses it.
     var updateCheckResult: UpdateCheckResult?
 
     var logLevelFilter: LogLevel = .info
@@ -198,24 +190,25 @@ final class AppModel {
 
     private let client = HelperClient()
     private var pollingTask: Task<Void, Never>?
-    /// The previous state snapshot, used to compute rates by differencing.
+    /// The previous status snapshot, used to compute rates by differencing.
     private var previousStatus: SessionStatus?
     private var sessionStartedAt: Date?
-    /// The moment of the last device enumeration. A monotonic clock is used, avoiding negative intervals when the system time is adjusted.
+    /// The moment of the last device enumeration. A monotonic clock avoids negative intervals when the system time
+    /// changes.
     private var lastDeviceRefresh: ContinuousClock.Instant?
 
-    /// Whether the main window is currently visible. It only affects the polling pace; the Dock icon
-    /// policy is derived from AppKit window notifications in AppDelegate.
+    /// Whether the main window is visible. It only affects the polling pace; the Dock icon policy is derived
+    /// from AppKit window notifications in AppDelegate.
     private var isWindowVisible = true
 
-    /// The cached authorization token. nil means the next privileged operation needs to pop up a dialog.
+    /// The cached authorization token. nil means the next privileged operation shows the dialog.
     ///
-    /// It does not keep its own expiry time: the system's timeout is controlled by the authorization database (and may be changed by an administrator),
-    /// and computing our own copy would only disagree with the system. Going by the helper's verification result is more reliable.
+    /// There is no expiry time of our own: the system timeout comes from the authorization database (an
+    /// administrator can change it), so a local copy could only disagree. The helper's verification result decides.
     private var cachedAuthorization: AuthorizationToken?
 
-    /// The daemon refused a Touch ID-confirmed request (the user is not an
-    /// administrator). Use the administrator dialog for the rest of this run.
+    /// The daemon refused a Touch ID-confirmed request (the user is not an administrator). The administrator
+    /// dialog is used for the rest of this run.
     private var presenceRejected = false
 
 
@@ -223,33 +216,32 @@ final class AppModel {
 
     /// Polling period.
     ///
-    /// 500 ms is the balance point between "looks real-time" and "do not turn XPC round trips into a burden": faster makes no difference
-    /// to the human eye, and slower makes the rate curve look choppy.
+    /// 500 ms balances "looks real-time" against XPC round-trip load: faster is invisible to the eye, slower
+    /// makes the rate curve choppy.
     private static let pollInterval: Duration = .milliseconds(500)
 
-    /// The polling interval in pure background standby (window closed, no session running).
+    /// The polling interval in background standby (window closed, no session running).
     private static let backgroundPollInterval: Duration = .seconds(2)
 
     /// The minimum interval of device enumeration.
     ///
-    /// Much slower than state polling, because enumeration needs libusb_open to read string descriptors. A 2-second plug/unplug
-    /// response delay is basically imperceptible to the user, while the overhead drops to a quarter of the original.
+    /// Enumeration needs libusb_open to read string descriptors, so it runs much slower than status polling.
+    /// A 2-second plug/unplug delay is imperceptible and cuts the overhead to a quarter.
     private static let deviceRefreshInterval: Duration = .seconds(2)
 
-    /// The number of sample points the throughput curve retains. 120 points x 500 ms = the most recent 60 seconds.
+    /// The number of throughput samples kept. 120 points x 500 ms = the last 60 seconds.
     private static let historyCapacity = 120
 
-    /// The number of lines the log panel retains.
+    /// The number of log lines kept.
     ///
-    /// 2000 lines are enough to look back over a whole startup sequence plus several minutes of running; more than that and SwiftUI's list starts to lag.
+    /// 2000 lines cover a whole startup sequence plus several minutes of running; more makes SwiftUI's list lag.
     private static let logCapacity = 2000
 
     // MARK: - Lifecycle
 
-    /// Applies a language preference: this process -> libtetherkitnext -> helper, not one place may be missed.
+    /// Applies a language preference to this process, libtetherkitnext and the helper; all three must be updated.
     ///
-    /// UserDefaults is written only here, and read in `restoreLanguagePreference()` --
-    /// both sides use the same key-name constant, so a rename cannot miss half.
+    /// UserDefaults is written only here and read in `restoreLanguagePreference()`, which share one key constant.
     func applyLanguage(_ preference: LanguagePreference) {
         let resolved = L10n.apply(preference)
         TetherKitNextLibrary.setLanguage(resolved)
@@ -258,12 +250,12 @@ final class AppModel {
         Task { await client.setLanguage(resolved) }
     }
 
-    /// Restores the language chosen last time at startup. If never saved it is `.system`.
+    /// Restores the language chosen last time; `.system` if none was saved.
     private func restoreLanguagePreference() {
         let stored = UserDefaults.standard.string(forKey: Self.languageDefaultsKey)
         let preference = stored.flatMap(LanguagePreference.init(rawValue:)) ?? .system
-        // Writing the stored property directly would trigger didSet to save to disk once more, so bypass it: this is a "restore",
-        // not "the user changed it".
+        // Setting the stored property would run didSet and save again, so apply directly when unchanged:
+        // this is a restore, not a user change.
         if preference != languagePreference {
             languagePreference = preference
         } else {
@@ -275,8 +267,8 @@ final class AppModel {
 
     func start() {
         guard pollingTask == nil else { return }
-        // First: whether this install existed before layouts must be measured before
-        // anything below writes a preference (language, window frame, updater state).
+        // First: whether this install existed before layouts must be measured before anything below writes a
+        // preference (language, window frame, updater state).
         decideInterfaceStyle()
         networkWatcher.start()
         restoreLanguagePreference()
@@ -285,7 +277,8 @@ final class AppModel {
             while !Task.isCancelled {
                 guard let self else { return }
                 await self.refresh()
-                // The interval is dynamic: keep it smooth while a session is running or the window is open, and slow down in pure background standby.
+                // The interval is dynamic: smooth while a session runs or the window is open, slower in background
+                // standby.
                 try? await Task.sleep(for: self.pollDelay)
             }
         }
@@ -298,27 +291,28 @@ final class AppModel {
 
     /// The main window appears (including reopening from the menu bar).
     ///
-    /// Refresh once immediately rather than waiting for the next period: background polling may be sleeping in a 2-second long interval,
-    /// and the first glance the user gets when opening the window should not be stale data.
+    /// Refreshes at once: background polling may be sleeping in its 2-second interval, and the first glance at
+    /// the opened window should not show stale data.
     func windowDidAppear() {
-        // Called on every key-window change (sheets, alerts, app switches). Refresh only when
-        // the window was really hidden: an extra refresh() interleaves with the polling loop's
-        // own at every await and can apply replies out of order.
+        // Called on every key-window change (sheets, alerts, app switches). Refresh only when the window was really
+        // hidden: an extra refresh() interleaves with the polling loop's own at every await and can apply replies
+        // out of order.
         guard !isWindowVisible else { return }
         isWindowVisible = true
         Task { await refresh() }
     }
 
-    /// The main window closes. The App moves into background mode; polling continues (the menu bar relies on it for data) but slows down.
+    /// The main window closes. The app moves to background mode; polling continues (the menu bar needs the data) but
+    /// slows down.
     func windowDidDisappear() {
         isWindowVisible = false
     }
 
-    /// The polling interval that should be used right now.
+    /// The polling interval to use right now.
     ///
-    /// Three cases use the fast pace: a session is running (the menu bar shows real-time rates), starting/stopping
-    /// (the user is waiting for a result), and the window is open (the user is looking). Only "pure background standby" slows down --
-    /// then the only output of polling is helper liveness probing and device scanning, and nobody needs them every half second.
+    /// The fast pace applies while a session runs (the menu bar shows live rates), while it starts or stops
+    /// (the user is waiting), and while the window is open. Only background standby slows down: polling then
+    /// only probes the helper and scans devices, which nobody needs every half second.
     private var pollDelay: Duration {
         let sessionActive = status.runState == .running || status.runState.isTransitional
         return sessionActive || isWindowVisible ? Self.pollInterval : Self.backgroundPollInterval
@@ -333,16 +327,16 @@ final class AppModel {
             guard revision == HelperConstants.protocolRevision else {
                 helperAvailability = .outdated(installed: revision,
                                                expected: HelperConstants.protocolRevision)
-                // When the protocol does not match, do not additionally report a version mismatch: that card is meant to make the user update the component anyway,
-                // and saying the same thing twice would only make people suspect there are two problems.
+                // With a protocol mismatch, do not also report a version mismatch: both prompt the same component
+                // update, and two messages would suggest two problems.
                 helperVersionMismatch = nil
-                // If the interface does not match, do not keep sending requests -- the shapes of both parameters and replies may be inconsistent.
+                // With a mismatched interface, stop sending requests: parameter and reply shapes may differ.
                 return
             }
             helperAvailability = .available(version: version)
             helperVersionMismatch = Self.versionMismatch(installed: version, build: build)
-            // A daemon that just appeared (installed, approved, restarted or updated) starts
-            // in its default language; the push in applyLanguage only happens on a change.
+            // A daemon that just appeared (registered, approved, restarted or updated) starts in its default language;
+            // the push in applyLanguage only happens on a change.
             let daemonIdentity = "\(version)|\(String(describing: build))"
             if languageSyncedDaemon != daemonIdentity {
                 languageSyncedDaemon = daemonIdentity
@@ -352,15 +346,14 @@ final class AppModel {
             helperNeedsApproval = false
             commandLineToolState = .current
         } catch {
-            // While the daemon restarts it is briefly unreachable. Keep what we
-            // had instead of flashing the setup steps as if it were not installed.
+            // While the daemon restarts it is briefly unreachable. Keep what we had instead of flashing the setup
+            // steps as if it were not registered.
             if isRestartingHelper { return }
             languageSyncedDaemon = nil
             helperAvailability = .missing(reason: error.localizedDescription)
             helperVersionMismatch = nil
             helperNeedsApproval = HelperInstaller.needsApproval
-            // If it cannot connect, do not send subsequent requests -- each would repeat the same failure,
-            // and only flood the log.
+            // If it cannot connect, stop here: every further request would repeat the same failure and flood the log.
             return
         }
 
@@ -376,21 +369,21 @@ final class AppModel {
             apply(feed: feed)
         }
 
-        // The device list is refreshed only when not running: while running the device is held exclusively and the list should not change.
+        // The device list is refreshed only when no session runs: a running session holds the device exclusively.
         //
-        // And **refreshed more slowly than state**. One enumeration has to read USB string descriptors, which needs
-        // libusb_open to really open the device once -- doing this at the 500 ms state-polling pace
-        // amounts to opening and closing the user's device twice a second, both wasteful and possibly disruptive to it. A 2-second slower plug/unplug response
-        // does not affect the perceived experience at all.
+        // It is also refreshed more slowly than status. Enumeration reads USB string descriptors, which needs
+        // libusb_open to really open the device; at the 500 ms status pace that would open and close the user's
+        // device twice a second, which is wasteful and may disturb it.
         //
-        // The exception: when an active session just ended (e.g. device unplugged), refresh immediately so the list is not stale.
+        // Exception: when an active session just ended (e.g. the device was unplugged), refresh at once so the
+        // list is not stale.
         let sessionJustEnded = wasActive && (status.runState != .running && status.runState != .starting)
 
         if status.runState != .running, (sessionJustEnded || shouldRefreshDevices()) {
             if let fresh = try? await client.listDevices() {
                 devices = fresh
-                // After the device the user selected is unplugged, the selection must be invalidated with it, otherwise "Start" would look for a device by a
-                // nonexistent bus address.
+                // If the selected device was unplugged, drop the selection; otherwise "Start" would look for a device
+                // at a nonexistent bus address.
                 if let selected = selectedDeviceID,
                    !devices.contains(where: { $0.id == selected }) {
                     selectedDeviceID = nil
@@ -409,11 +402,9 @@ final class AppModel {
         evaluateAutoConnect()
     }
 
-    /// After Sparkle replaced the app, the daemon still runs the old binary
-    /// (launchd does not notice). Restart it once its build differs, but never
-    /// under a running session: restarting the daemon ends the session, so in
-    /// that case the flag waits for the session to end (the usual "restart the
-    /// background component" prompt stays visible meanwhile).
+    /// After Sparkle replaced the app, the daemon still runs the old binary (launchd does not notice). Restart
+    /// it once its build differs, but never under a running session: restarting the daemon ends the session, so
+    /// the flag then waits for the session to end (the "restart the background component" prompt stays visible).
     private func restartHelperAfterUpdateIfNeeded() {
         let defaults = UserDefaults.standard
         let key = SoftwareUpdater.restartHelperAfterUpdateKey
@@ -445,7 +436,6 @@ final class AppModel {
             lastFailure = nil
         }
 
-        // Record/clear the connection moment, used to display the connected duration.
         if fresh.runState == .running, sessionStartedAt == nil {
             sessionStartedAt = Date()
         } else if fresh.runState != .running, fresh.runState != .stopping {
@@ -454,9 +444,8 @@ final class AppModel {
             autoConfigureNote = nil
         }
 
-        // Both snapshots must come from the same running session: after a failed session
-        // a new one starts with counters back near zero, and the wrapping deltas below
-        // would plot a rate of ~10^19 bit/s.
+        // Both snapshots must come from the same running session: after a failed session a new one starts with
+        // counters back near zero, and the wrapping deltas below would plot a rate of ~10^19 bit/s.
         guard let previous = previousStatus,
               fresh.runState == .running, previous.runState == .running,
               fresh.monotonicNanos > previous.monotonicNanos,
@@ -467,8 +456,8 @@ final class AppModel {
             return
         }
 
-        // The denominator uses the difference of the library's monotonic clock rather than our polling period -- the real
-        // interval between two pulls gets stretched by scheduling, and using a fixed period as the denominator would overestimate the rate.
+        // The denominator is the library's monotonic clock difference, not our polling period: scheduling stretches
+        // the real interval between pulls, and a fixed period would overestimate the rate.
         let seconds = Double(fresh.monotonicNanos - previous.monotonicNanos) / 1_000_000_000
         guard seconds > 0 else { return }
 
@@ -505,8 +494,8 @@ final class AppModel {
 
     /// What kind of link the device is: internet-capable or a local device.
     ///
-    /// Re-judged from evidence on every poll and never stored per device, so a
-    /// phone that is merely slow is not remembered as "local" (LinkAssessment).
+    /// Re-judged from evidence on every poll and never stored per device, so a phone that is merely slow is not
+    /// remembered as "local" (LinkAssessment).
     var linkAssessment: LinkAssessment {
         LinkAssessment.assess(isRunning: status.runState == .running,
                               connectedFor: connectedDuration ?? 0,
@@ -515,9 +504,8 @@ final class AppModel {
                               peerAddress: status.peerAddress)
     }
 
-    /// The status line shown in the window and the menu bar. A running link to
-    /// a local device reads "Connected · local device" rather than suggesting
-    /// internet.
+    /// The status line shown in the window and the menu bar. A running link to a local device reads
+    /// "Connected · local device" rather than suggesting internet.
     var statusLabel: String {
         if status.runState == .running, status.linkUp, linkAssessment.isLocalOnly {
             return L(.statusConnectedLocal)
@@ -525,21 +513,21 @@ final class AppModel {
         return Design.statusLabel(for: status)
     }
 
-    /// An address applied for the current session only (local devices without
-    /// DHCP). Never written to `networkConfiguration`: the next phone must not
-    /// inherit a fixed address meant for a drone. Cleared when the session ends.
+    /// An address applied for the current session only (local devices without DHCP). Never written to
+    /// `networkConfiguration`: the next phone must not inherit a fixed address meant for a drone. Cleared when
+    /// the session ends.
     private(set) var sessionOnlyAddress: String?
 
     /// The daemon (version + build) the UI language was last pushed to; nil when unreachable.
     @ObservationIgnored private var languageSyncedDaemon: String?
 
-    /// Why automatic configuration after Connect did not finish (no lease, no
-    /// router). Shown as a quiet detail next to the link assessment instead of
-    /// an alert: for a local device this is expected. Cleared per session.
+    /// Why automatic configuration after Connect did not finish (no lease, no router). Shown as a quiet detail
+    /// next to the link assessment instead of an alert, since for a local device this is expected. Cleared per
+    /// session.
     private(set) var autoConfigureNote: String?
 
-    /// Applies `address` (/24, no router, no DNS) to the interface for this
-    /// session only. For devices that have a fixed address and no DHCP server.
+    /// Applies `address` (/24, no router, no DNS) to the interface for this session only, for devices with a
+    /// fixed address and no DHCP server.
     func useSessionOnlyAddress(_ address: String) async {
         guard !isBusy else { return }
         let interface = status.systemInterface
@@ -566,10 +554,9 @@ final class AppModel {
         }
     }
 
-    /// Drops a session-only address and re-applies the saved settings
-    /// (normally DHCP), e.g. when a slow device finally starts its DHCP server.
-    /// The session-only address and the auto-configure note are cleared by the apply
-    /// itself, and only if it succeeds.
+    /// Drops a session-only address and re-applies the saved settings (normally DHCP), e.g. when a slow device
+    /// finally starts its DHCP server. The apply itself clears the session-only address and the auto-configure
+    /// note, and only if it succeeds.
     func retrySavedNetworkConfiguration() async {
         await applyNetworkConfiguration()
     }
@@ -581,11 +568,11 @@ final class AppModel {
         return devices.first
     }
 
-    /// The log after filtering + consecutive deduplication.
+    /// The log after filtering and consecutive deduplication.
     ///
-    /// Folding is placed **after** filtering: two identical INFO entries in the raw stream may have a trace between them,
-    /// so folding in raw order would fail, while the adjacent repeats the user sees at some level are what should be merged.
-    /// Recomputed in O(n), n <= 2000, imperceptible at a 500 ms refresh pace.
+    /// Folding comes after filtering: two identical INFO entries in the raw stream may have a trace entry
+    /// between them, while the adjacent repeats the user sees at the chosen level should merge.
+    /// Recomputed in O(n) with n <= 2000, which is cheap at a 500 ms refresh.
     var filteredLogs: [CollapsedLogEntry] {
         var collapsed: [CollapsedLogEntry] = []
         for entry in logs where entry.level >= logLevelFilter {
@@ -610,15 +597,15 @@ final class AppModel {
 
         lastFailure = nil
 
-        // Enumerate again first: turning USB tethering on makes Android re-enumerate with a new
-        // bus address, and the list may be up to one refresh period old.
+        // Enumerate again first: turning USB tethering on makes Android re-enumerate with a new bus address, and
+        // the list may be up to one refresh period old.
         await refreshDevices()
 
         var configuration = SessionConfiguration(mtu: requestedMTU,
                                                  adoptDeviceMAC: adoptDeviceMAC)
-        // Bus + address tell apart two devices of the same model; VID/PID are passed too. The
-        // C filter requires every given field to match, so if the address went stale and now
-        // belongs to another device, the start fails instead of claiming the wrong one.
+        // Bus + address tell apart two devices of the same model; VID/PID are passed too. The C filter requires
+        // every given field to match, so if the address went stale and now belongs to another device, the start
+        // fails instead of claiming the wrong one.
         if let device = selectedDevice {
             configuration.vendorID = device.vendorID
             configuration.productID = device.productID
@@ -640,27 +627,24 @@ final class AppModel {
     /// Defaults key for "configure the network automatically on connect".
     static let autoConfigureNetworkKey = "autoConfigureNetworkOnConnect"
 
-    /// One-click internet: once the virtual interface exists, apply the
-    /// addressing mode chosen on the Network page — DHCP unless the user set
-    /// up something else — so Connect alone brings the tethered link up.
+    /// One-click internet: once the virtual interface exists, apply the addressing mode chosen on the Network
+    /// page (DHCP unless the user set up something else), so Connect alone brings the tethered link up.
     ///
-    /// Runs inside startSession's busy window and reuses the authorization
-    /// token Connect just obtained, so there is no second password prompt.
-    /// Skipped when the mode is "don't configure", when a static form is
-    /// incomplete, or when the interface already has an address (e.g. a
-    /// persistent network service picked it up by itself).
+    /// Runs inside startSession's busy window and reuses the authorization token Connect just obtained, so
+    /// there is no second prompt. Skipped when the mode is "don't configure", when a static form is incomplete,
+    /// or when the interface already has an address (e.g. a persistent network service picked it up).
     private func configureNetworkAfterConnect() async {
         guard networkConfiguration.mode != .none,
               NetworkValidator.validationMessage(for: networkConfiguration) == nil else { return }
 
-        // The session reaches running (and names its interface) only after the
-        // RNDIS handshake and feth creation; poll for that, bounded.
+        // The session reaches running (and names its interface) only after the RNDIS handshake and feth creation;
+        // poll for that, bounded.
         var interface = ""
         for _ in 0..<60 {
             guard let fresh = try? await client.sessionStatus() else { return }
             if fresh.runState == .failed || fresh.runState == .stopped {
-                // The daemon reports a failure once and then drops the session,
-                // so this read may be the only one that carries the reason.
+                // The daemon reports a failure once and then drops the session, so this read may be the only one that
+                // carries the reason.
                 apply(status: fresh)
                 return
             }
@@ -686,9 +670,8 @@ final class AppModel {
             } catch let failure as HelperClient.Failure where failure.isAuthorizationProblem {
                 throw failure  // let `authorized` re-prompt
             } catch {
-                // No alert: a device without a DHCP server or without a router
-                // is a normal local link, not a failure. The live link
-                // assessment explains it and offers what to do next.
+                // No alert: a device without a DHCP server or router is a normal local link, not a failure. The live
+                // link assessment explains it and offers what to do next.
                 autoConfigureNote = error.localizedDescription
             }
             networkState = (try? await client.queryNetwork(interface: interface)) ?? .empty
@@ -697,8 +680,7 @@ final class AppModel {
 
     // MARK: - Layout
 
-    /// The main window's layout; nil until a new user has chosen (the chooser
-    /// appears right after the setup assistant).
+    /// The main window's layout; nil until a new user has chosen (the chooser appears right after the setup assistant).
     private(set) var interfaceStyle: InterfaceStyle?
     /// The one-time "new: simple view" announcement for updated installs.
     private(set) var interfaceStyleAnnouncementPending = false
@@ -728,8 +710,8 @@ final class AppModel {
 
     static let autoConnectKey = "autoConnectEnabled"
 
-    /// "Connect automatically when a device is plugged in". Off by default; the
-    /// rules (never with Wi-Fi/Ethernet, once per plug-in) are in AutoConnectPolicy.
+    /// "Connect automatically when a device is plugged in". Off by default; the rules (never with Wi-Fi/Ethernet,
+    /// once per plug-in) are in AutoConnectPolicy.
     var autoConnectEnabled = UserDefaults.standard.bool(forKey: AppModel.autoConnectKey) {
         didSet { UserDefaults.standard.set(autoConnectEnabled, forKey: Self.autoConnectKey) }
     }
@@ -750,8 +732,8 @@ final class AppModel {
             idle: idle,
             hasOtherNetwork: networkWatcher.hasOtherNetwork,
             now: ProcessInfo.processInfo.systemUptime))
-        // A session (started by hand or automatically) uses up the arrival: after
-        // the user disconnects, the device stays disconnected until re-plugged.
+        // A session (started by hand or automatically) uses up the arrival: after the user disconnects, the device
+        // stays disconnected until re-plugged.
         if state == .running || state.isTransitional {
             autoConnectPolicy.markAllHandled()
         }
@@ -762,8 +744,8 @@ final class AppModel {
         }
     }
 
-    /// Hides the last failure. Local only: the daemon already dropped the dead
-    /// session, so there is nothing to stop and no authorization to ask for.
+    /// Hides the last failure. Local only: the daemon already dropped the dead session, so there is nothing to
+    /// stop and no authorization to ask for.
     func dismissFailure() {
         lastFailure = nil
     }
@@ -798,7 +780,7 @@ final class AppModel {
         let applied = await authorized { [self] authorization in
             try await client.applyNetwork(authorization: authorization, interface: interface,
                                           configuration: networkConfiguration)
-            // Immediately read back once, so the UI reflects the address actually in effect right away, without waiting for the next polling period.
+            // Read back once so the UI shows the address actually in effect without waiting for the next poll.
             networkState = (try? await client.queryNetwork(interface: interface)) ?? .empty
         }
         if applied {
@@ -808,10 +790,10 @@ final class AppModel {
         }
     }
 
-    /// Revokes the IP configuration on the NIC.
+    /// Revokes the IP configuration on the interface.
     ///
-    /// A separate action rather than "choose 'do not configure' as the connectivity method and click apply": revoking is a one-time operation,
-    /// and mixing it into the mode selector would make people think choosing it already takes effect.
+    /// A separate action rather than a "do not configure" mode plus Apply: revoking is a one-time operation, and
+    /// putting it in the mode selector would suggest that choosing it already takes effect.
     func clearNetworkConfiguration() async {
         guard !isBusy else { return }
         let interface = status.systemInterface
@@ -831,9 +813,9 @@ final class AppModel {
         }
     }
 
-    /// Manually refreshes the device list (the refresh button on the UI).
+    /// Manually refreshes the device list (the refresh button).
     ///
-    /// Not subject to throttling when triggered manually -- the user clicking the button wants to see results immediately.
+    /// Not throttled: the user clicking the button wants to see results immediately.
     func refreshDevices() async {
         lastDeviceRefresh = .now
         devices = (try? await client.listDevices()) ?? []
@@ -842,7 +824,7 @@ final class AppModel {
         }
     }
 
-    /// Whether it has been long enough since the last enumeration. Also records the moment of this one.
+    /// Whether enough time has passed since the last enumeration. Also records this one.
     private func shouldRefreshDevices() -> Bool {
         let now = ContinuousClock.now
         if let last = lastDeviceRefresh, now - last < Self.deviceRefreshInterval {
@@ -857,25 +839,22 @@ final class AppModel {
         droppedLogCount = 0
     }
 
-    /// The library version the App bundles -- the standard answer to "which version the privileged component should be".
+    /// The library version this app bundles, which is the version the background component should have.
     ///
-    /// The **library's** version is used rather than the App version number in Info.plist: what gets installed into
-    /// /Library/PrivilegedHelperTools is exactly a copy of the libtetherkitnext inside the .app
-    /// (see the payload-assembly section of build-gui.sh), and comparing is more accurate when both sides share a source. Also the bare executable of `swift run`
-    /// has no bundle at all, and on the path that reads Info.plist this judgment would fail entirely.
+    /// The library's version is used rather than the Info.plist version: the daemon in the bundle loads the same
+    /// libtetherkitnext as the app, so both sides share a source. A bare `swift run` executable has no bundle,
+    /// where reading Info.plist would fail.
     ///
-    /// It is safe to cache with `static let` because it is a constant burned into the dylib at compile time and does not
-    /// change while the process lives -- unlike the several hint strings above that must follow the language. The version number extraction is also
-    /// done along the way: this judgment hangs on polling that runs every 500 ms, and there is no need to rerun a regex every time.
+    /// Cached in a `static let` because it is burned into the dylib at compile time and never changes while the
+    /// process lives, unlike the hint strings that follow the language. The regex extraction also runs once,
+    /// since this check hangs on the 500 ms polling.
     private static let bundledVersion =
         HelperConstants.semanticVersion(of: TetherKitNextLibrary.versionInfo.version)
 
-    /// Whether the installed component and the App-bundled one are the same version. Returns nil when consistent.
+    /// Whether the running component and the bundled one are the same version. Returns nil when they match.
     ///
-    /// Also compares build IDs: two builds can share a version number (every
-    /// 0.2.0 prerelease), and the daemon keeps running the old binary after the
-    /// app is replaced until it is restarted. Without this, a same-version
-    /// update never offered the restart and the new daemon code never ran.
+    /// Build IDs are compared too: two builds can share a version number, and the daemon keeps running the old
+    /// binary after the app is replaced until it is restarted.
     private static func versionMismatch(installed: String, build: String) -> HelperVersionMismatch? {
         let installedVersion = HelperConstants.semanticVersion(of: installed)
         let installedBuild = HelperConstants.buildID(of: build)
@@ -892,12 +871,11 @@ final class AppModel {
     private static let bundledBuild =
         HelperConstants.buildID(of: TetherKitNextLibrary.versionInfo.build)
 
-    /// Registers the daemon with SMAppService (onboarding card), or restarts
-    /// it from this app bundle when its version differs ("Update helper").
+    /// Registers the daemon with SMAppService (onboarding card), or restarts it from this app bundle when its
+    /// version differs ("Restart background component").
     ///
-    /// No password prompt: macOS asks the user to approve the background item
-    /// in System Settings › Login Items instead. When approval is pending we
-    /// open that pane; polling picks the daemon up as soon as it is enabled.
+    /// No password prompt: macOS asks the user to approve the background item in System Settings › Login Items.
+    /// When approval is pending we open that pane; polling picks the daemon up as soon as it is enabled.
     func installHelper() async {
         guard !isBusy else { return }
         isBusy = true
@@ -939,8 +917,8 @@ final class AppModel {
         await refresh()
     }
 
-    /// Unregisters the daemon. launchd sends it SIGTERM, which stops a running
-    /// session and destroys the virtual interfaces (the UI warns first).
+    /// Unregisters the daemon. launchd sends it SIGTERM, which stops a running session and destroys the virtual
+    /// interfaces (the UI warns first).
     func uninstallHelper() async {
         guard !isBusy else { return }
         isBusy = true
@@ -989,10 +967,10 @@ final class AppModel {
 
     // MARK: - Checking for updates
 
-    /// Manual check (the App menu "Check for Updates..."). The result pops up a dialog whether good or bad.
+    /// Manual check (the App menu "Check for Updates..."). The result is shown in a dialog either way.
     ///
-    /// Builds that update themselves hand this to Sparkle, whose dialog offers to
-    /// download, verify and install the update; others show the release page.
+    /// Builds that update themselves hand this to Sparkle, whose dialog offers to download, verify and install
+    /// the update; others show the release page.
     func checkForUpdates() async {
         if SoftwareUpdater.shared.isAvailable {
             SoftwareUpdater.shared.checkForUpdates()
@@ -1017,8 +995,8 @@ final class AppModel {
         }
     }
 
-    /// Automatic check: at most once a day, silent on failure, and on finding a new version only lights up the hint in the management row,
-    /// never popping up to interrupt -- an update is something to learn "in passing" and does not deserve a modal box.
+    /// Automatic check: at most once a day, silent on failure. A new version only lights up the hint in
+    /// Settings and never interrupts with a popup.
     /// It can be turned off with `defaults write com.tetherkitnext.app updateCheckDisabled -bool YES`.
     private func checkForUpdatesQuietly() async {
         guard let current = UpdateChecker.currentVersion else { return }
@@ -1035,15 +1013,15 @@ final class AppModel {
         availableUpdate = UpdateChecker.isNewer(latest.version, than: current) ? latest : nil
     }
 
-    /// Records the latest version found into defaults -- when tomorrow's launch is blocked by throttling, the hint should not disappear.
+    /// Records the latest version found, so the hint survives a launch that throttling skips.
     private func remember(_ release: UpdateChecker.Release) {
         let defaults = UserDefaults.standard
         defaults.set(release.version, forKey: Self.updateKnownVersionKey)
         defaults.set(release.pageURL.absoluteString, forKey: Self.updateKnownPageKey)
     }
 
-    /// Restores the new-version hint found last time at startup. After the upgrade completes (current version >= the remembered version)
-    /// it naturally becomes invalid, needing no cleanup logic whatsoever.
+    /// Restores the new-version hint found last time. Once the app is upgraded (current >= remembered) it
+    /// stops matching, so no cleanup is needed.
     private func restoreKnownUpdate() {
         guard let current = UpdateChecker.currentVersion,
               let version = UserDefaults.standard.string(forKey: Self.updateKnownVersionKey),
@@ -1059,38 +1037,30 @@ final class AppModel {
     private static let updateKnownVersionKey = "updateKnownVersion"
     private static let updateKnownPageKey = "updateKnownPageURL"
 
-    /// Executes a privileged operation carrying an authorization credential, popping up the system authorization dialog only when necessary.
+    /// Executes a privileged operation with an authorization credential, showing the system dialog only when
+    /// necessary.
     ///
-    /// * Why the token is cached *
-    ///   The measured parameters of `system.privilege.admin` are `shared = false` and `timeout = 300`.
-    ///   `shared = false` means the credential is **not shared across AuthorizationRefs** -- creating a new ref
-    ///   for every operation necessarily makes the user authenticate again, so "connect, configure network, disconnect"
-    ///   would pop up the dialog three times in a row. And `timeout = 300` means the credential on the same ref
-    ///   stays valid for 5 minutes.
+    /// The token is cached because `system.privilege.admin` has `shared = false` and `timeout = 300`:
+    /// a credential is not shared across AuthorizationRefs, so a fresh ref per operation would make the user
+    /// authenticate again ("connect, configure network, disconnect" would prompt three times), while the
+    /// credential on one ref stays valid for 5 minutes. The first operation prompts; later ones within 5
+    /// minutes do not. After expiry the helper's verification fails and says it is an authorization problem;
+    /// we then drop the cache, prompt again and retry, so the user sees a dialog before the operation instead
+    /// of an inexplicable failure.
     ///
-    ///   So the token is cached and reused: the first operation pops up a dialog once, and afterwards none is needed for 5 minutes.
-    ///   After expiry the helper's verification fails and explicitly says "this is an authorization problem", and on that basis we discard the
-    ///   cache, pop up a dialog again, and retry this operation -- what the user sees is still "a dialog popped up
-    ///   before the operation", rather than an inexplicable failure.
+    /// The token has to be kept alive rather than only its external form: the external form is a key into the
+    /// authorization in securityd, and once the AuthorizationRef is released the helper reports -60005 when
+    /// restoring it. `cachedAuthorization` holds the token and `withExtendedLifetime` keeps it alive until the
+    /// XPC round trip ends.
     ///
-    /// * Why we cannot catch the credential ourselves and use it later *
-    ///   The external form is only a key pointing to that authorization in securityd, not the credential itself.
-    ///   Once the AuthorizationRef is released, the helper reports -60005 when restoring. So the token is held by
-    ///   `cachedAuthorization`, and `withExtendedLifetime` guarantees it lives until after the
-    ///   XPC round trip ends.
-    ///
-    /// On user cancellation **no** error hint is popped up -- cancelling is a normal action, and popping up another "cancelled" box
-    /// would only be annoying.
-    /// Returns whether `body` ran to completion.
+    /// Cancelling is normal, so it shows no error. Returns whether `body` ran to completion.
     @discardableResult
     private func authorized(prompt: String = L(.authPromptSession),
                             reason: String = L(.presenceReasonSession),
                             _ body: @escaping (Data) async throws -> Void) async -> Bool {
-        // Team-signed builds: Touch ID (or the login password) instead of the
-        // administrator dialog, and no authorization data at all. See
-        // UserPresence for why that is safe. The daemon still refuses it for
-        // non-admin users; then we fall through to the admin dialog below, and
-        // stop trying for the rest of this run.
+        // Team-signed builds: Touch ID (or the login password) instead of the administrator dialog, with no
+        // authorization data at all (see UserPresence for why that is safe). The daemon still refuses it for
+        // non-admin users; then we fall through to the admin dialog below and stop trying for the rest of this run.
         if UserPresence.isAvailable && !presenceRejected {
             do {
                 try await UserPresence.confirm(reason: reason)
@@ -1108,17 +1078,17 @@ final class AppModel {
             }
         }
 
-        // First pass: if there is a cache, use it directly without disturbing the user.
+        // First pass: use the cache if there is one, without disturbing the user.
         if let cached = cachedAuthorization {
-            // withExtendedLifetime cannot take an async closure, so defer is used to pin the token until the
-            // end of scope -- a local let alone is not enough, since ARC may release it right after the last read of
-            // externalForm, when the XPC round trip has not yet come back.
+            // withExtendedLifetime cannot take an async closure, so defer pins the token until the end of scope. A
+            // local let is not enough: ARC may release it right after the last read of externalForm, before the XPC
+            // round trip returns.
             defer { withExtendedLifetime(cached) {} }
             do {
                 try await body(cached.externalForm)
                 return true
             } catch let failure as HelperClient.Failure where failure.isAuthorizationProblem {
-                // The credential expired. Discard the cache and go on to "re-authorize + retry".
+                // The credential expired. Drop the cache and fall through to "re-authorize + retry".
                 cachedAuthorization = nil
             } catch {
                 alertMessage = error.localizedDescription
@@ -1126,7 +1096,7 @@ final class AppModel {
             }
         }
 
-        // Second pass: pop up a dialog to get a new credential, then execute (or retry).
+        // Second pass: show the dialog to get a new credential, then execute (or retry).
         do {
             let token = try AuthorizationBroker.requestAuthorization(prompt: prompt)
             defer { withExtendedLifetime(token) {} }
@@ -1145,9 +1115,8 @@ final class AppModel {
 #if DEBUG
 // MARK: - UI snapshots (debug builds only)
 
-/// The state one UI snapshot shows (UISnapshotRenderer). Lives in this file so
-/// it can set the model's private(set) state directly; nothing here touches the
-/// daemon, USB or the network, and `start()` is never called.
+/// The state one UI snapshot shows (UISnapshotRenderer). Lives in this file so it can set the model's
+/// private(set) state directly; nothing here touches the daemon, USB or the network, and `start()` is never called.
 struct UISnapshotState {
     var helper: HelperAvailability = .available(version: "1.3.0")
     var needsApproval = false

@@ -2,28 +2,18 @@ import Foundation
 
 // Language switching for UI messages.
 //
-// * Why not Localizable.strings / String(localized:) *
+// Messages are compiled into the binary rather than shipped as Localizable.strings / String(localized:).
+// Those need .lproj directories in a bundle, but the code runs in two product forms: the bare executables
+// from `swift build` (development) and the TetherKitNext.app, whose bundled daemon is also a bare
+// executable that must produce user-visible text (hints, errors) without a resource bundle next to it.
+// Compiled-in messages behave identically in all forms and cannot fail at runtime with a missing .lproj
+// that turns everything English. It is the same model as the C++ side (include/tetherkitnext/common/messages.def).
+// The cost is Xcode's string catalog editor, which this project (no Xcode project file) does not use.
 //
-//   The standard approach packs .lproj directories into the bundle, while this project has three mutually independent product forms:
-//     * the bare executable produced by `swift build` (run directly during development);
-//     * the TetherKitNext.app assembled by hand by Scripts/build-gui.sh;
-//     * the **bare** helper executable installed to /Library/PrivilegedHelperTools.
-//   The last one is fatal: the helper has no resource bundle beside it and should not have one, yet it too has to
-//   produce text shown to users (hints, errors). Going through a bundle, the helper could only ever output
-//   the development language, or the install script would have to move another set of resources over.
-//
-//   Compiling the messages into the binary has none of these problems: all three forms behave identically, the install script needs no changes,
-//   and there is no runtime failure of the kind "installed on another machine, .lproj not found, so everything turns English".
-//   Incidentally, it is the same mental model as the C++ side (include/tetherkitnext/common/messages.def).
-//
-//   The cost is not being able to use Xcode's string catalog editor -- and this project has no Xcode
-//   project file to begin with, so the cost is zero.
-//
-// * Adding a message *
-//
-//   1. Add a case to `L10nKey` in LocalizedStrings.swift;
-//   2. Fill in every language (english, spanish, chinese, japanese, german, korean) in the per-language switches in the same file.
-//   The switch is exhaustive, so **omissions fail to compile** -- one notch stronger than the X-macro on the C++ side.
+// To add a message:
+//   1. Add a case to `L10nKey` in LocalizedStrings.swift.
+//   2. Fill in every language (english, spanish, chinese, japanese, german, korean) in the per-language
+//      switches in the same file. The switches are exhaustive, so an omission fails to compile.
 
 /// The language preferences a user can choose. `system` means follow macOS.
 public enum LanguagePreference: String, CaseIterable, Codable, Sendable {
@@ -57,9 +47,9 @@ public enum Language: String, CaseIterable, Codable, Sendable {
 
 /// Message lookup and language state.
 ///
-/// The state is **process-wide**: logs and hints are produced from multiple threads, and making it thread-local would only make the output of a single
-/// session appear in two languages. Reads far outnumber writes, and one small lock suffices -- each lookup costs one extra
-/// uncontended lock acquisition, negligible relative to the cost of one SwiftUI render.
+/// The state is process-wide: logs and hints are produced from several threads, and thread-local state would
+/// show one session's output in two languages. Reads far outnumber writes, so one small lock suffices; each
+/// lookup costs one uncontended lock acquisition, negligible next to a SwiftUI render.
 public enum L10n {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var storedPreference: LanguagePreference = .system
@@ -79,10 +69,10 @@ public enum L10n {
         return storedPreference
     }
 
-    /// Applies a preference, and returns the resolved language actually in effect.
+    /// Applies a preference and returns the resolved language actually in effect.
     ///
-    /// After getting the return value the caller **must also** push it to libtetherkitnext (see
-    /// `TetherKitNextLibrary.setLanguage`), otherwise the logs the library produces will be inconsistent with the UI language.
+    /// The caller must also push the result to libtetherkitnext (see `TetherKitNextLibrary.setLanguage`),
+    /// otherwise the logs the library produces will not match the UI language.
     @discardableResult
     public static func apply(_ preference: LanguagePreference) -> Language {
         let resolved = resolve(preference)
@@ -93,7 +83,7 @@ public enum L10n {
         return resolved
     }
 
-    /// Directly applies a language (used by the helper daemon when informed by the client App).
+    /// Applies a language directly (used by the helper daemon when the client app tells it).
     @discardableResult
     public static func apply(_ language: Language) -> Language {
         lock.lock()
@@ -135,7 +125,7 @@ public enum L10n {
         return key.translation(for: language)
     }
 
-    /// Gets the original text of a message in the **specified** language. Tests use it to check placeholders language by language.
+    /// Gets the original text of a message in the specified language. Tests use it to check placeholders per language.
     public static func text(_ key: L10nKey, in language: Language) -> String {
         return key.translation(for: language)
     }
@@ -143,19 +133,19 @@ public enum L10n {
 
 /// Gets a message and substitutes arguments by the rules of `String(format:)`.
 ///
-/// Made a global function rather than `L10n.text(...)`: there are over two hundred call sites, the vast majority in SwiftUI
-/// view bodies, where every extra character crowds out the layout code that really matters. A name short as one letter is not
-/// ambiguous either -- on seeing `L(` you know "there is a message to be translated here".
+/// A global function rather than `L10n.text(...)`: there are over two hundred call sites, mostly in SwiftUI
+/// view bodies, where every extra character crowds out the layout code. The one-letter name is not ambiguous:
+/// `L(` means "a message to be translated is here".
 ///
-/// Placeholders use printf style (`%@` string, `%d` integer, `%.1f` float). When a different word order is needed
-/// use the positional form: `%1$@`, `%2$d`.
+/// Placeholders use printf style (`%@` string, `%d` integer, `%.1f` float). When a different word order is
+/// needed use the positional form: `%1$@`, `%2$d`.
 public func L(_ key: L10nKey, _ arguments: CVarArg...) -> String {
     let pattern = L10n.text(key)
     return arguments.isEmpty ? pattern : String(format: pattern, arguments: arguments)
 }
 
-/// Same as above, but with a specified language. For the helper -- it renders in the language the App pushed over, rather than by
-/// its own process state (a root process has no such thing as "user preferences").
+/// Same as above, but with a specified language. For the helper, which renders in the language the app pushed
+/// rather than by its own process state (a root process has no user preferences).
 public func L(_ key: L10nKey, in language: Language, _ arguments: CVarArg...) -> String {
     let pattern = L10n.text(key, in: language)
     return arguments.isEmpty ? pattern : String(format: pattern, arguments: arguments)

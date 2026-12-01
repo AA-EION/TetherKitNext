@@ -4,8 +4,8 @@ import TetherKitNextUIModel
 
 /// The main status card: the visual and operational focus of the entire UI.
 ///
-/// Answers three questions within one screen: is it connected now, through which NIC, and with what IP.
-/// All other details go into the cards below -- users spend ninety percent of their time looking only at this block.
+/// Answers three questions within one screen: is it connected now, through which interface, and with what IP.
+/// All other details go into the cards below; users spend most of their time looking only at this block.
 struct StatusHeroCard: View {
     @Bindable var model: AppModel
 
@@ -114,8 +114,9 @@ struct StatusHeroCard: View {
 
 /// The status ring.
 ///
-/// While running the outer ring rotates slowly and the inner ring breathes -- this is the only animation on the UI, used to express "it is alive
-/// and working". All other states are static, to avoid wasting attention on animations that carry no information.
+/// While running the outer ring rotates slowly and the inner ring breathes. This is the only animation in the
+/// UI and expresses "it is alive and working". All other states are static, to avoid spending attention on
+/// animation that carries no information.
 private struct StatusRing: View {
     let status: SessionStatus
     let accent: Color

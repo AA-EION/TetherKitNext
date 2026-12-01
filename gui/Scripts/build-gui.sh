@@ -10,16 +10,15 @@
 #
 # Signing (environment):
 #   TETHERKITNEXT_SPARKLE_PUBLIC_KEY
-#                             Sparkle EdDSA public key (base64). Set → the app
-#                             updates itself from SUFeedURL; unset → check-only.
+#                             Sparkle EdDSA public key (base64). Set → the app updates itself from
+#                             SUFeedURL; unset → check-only.
 #   TETHERKITNEXT_SPARKLE_FEED_URL
-#                             appcast URL (default: this repository's latest
-#                             release asset appcast.xml).
+#                             appcast URL (default: this repository's latest release asset
+#                             appcast.xml).
 #   TETHERKITNEXT_SIGN_IDENTITY   codesign identity, e.g.
-#                             "Developer ID Application: Jane Doe (ABCDE12345)".
-#                             Unset → ad-hoc signature (local development only:
-#                             no hardened runtime, XPC falls back to the
-#                             authorization-only check, SMAppService may refuse).
+#                             "Developer ID Application: Jane Doe (ABCDE12345)". Unset → ad-hoc
+#                             signature (local development only: no hardened runtime, XPC falls back
+#                             to the authorization-only check, SMAppService may refuse).
 #
 # Architectures: the Swift targets are built for every architecture that
 # libtetherkitnext.dylib contains and merged with lipo, so a C++ build configured

@@ -41,7 +41,7 @@ final class InterfaceTrafficTests: XCTestCase {
         XCTAssertEqual(rates["feth0"]?.transmitBitsPerSecond ?? -1, 800, accuracy: 0.001)
     }
 
-    /// Counters beyond 4 GiB (the old 32-bit if_data limit) keep working.
+    /// Counters beyond 4 GiB (the 32-bit if_data limit) keep working.
     func testLargeCountersDoNotWrap() {
         var tracker = InterfaceRateTracker()
         let base: UInt64 = 5_000_000_000

@@ -5,26 +5,21 @@ import TetherKitNextUIModel
 
 /// TetherKitNext's GUI entry point.
 ///
-/// The app runs as the logged-in user with no privileges; everything that needs
-/// root (feth, BPF, IP configuration) is done by the SMAppService daemon over
-/// XPC. See docs/GUI-ARCHITECTURE.md.
+/// The app runs as the logged-in user with no privileges; everything that needs root (feth, BPF, IP
+/// configuration) is done by the SMAppService daemon over XPC. See docs/GUI-ARCHITECTURE.md.
 ///
-/// ★ Menu-bar-only mode ★
-///
-///   Closing the main window does not quit: the app drops to the `.accessory`
-///   activation policy (no Dock icon, no app menu) and lives on as the menu bar
-///   item with live rates. Sessions run in the daemon anyway; the app is only a
-///   window onto them. Reopening the window from the menu bar item brings the
-///   Dock icon back. Polling keeps going (the menu bar needs it) but slows to
-///   2 s while the window is closed and no session is running.
+/// Menu-bar-only mode: closing the main window does not quit. The app drops to the `.accessory` activation
+/// policy (no Dock icon, no app menu) and lives on as the menu bar item with live rates. Sessions run in the
+/// daemon anyway; the app is only a window onto them. Reopening the window from the menu bar item brings the
+/// Dock icon back. Polling keeps going (the menu bar needs it) but slows to 2 s while the window is closed
+/// and no session is running.
 @main
 struct TetherKitNextApplication: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        // No Window scene: the main window is an AppKit NSWindow owned by
-        // MainWindowController (see there for why). The menu bar extra is the
-        // only SwiftUI scene; app-wide commands attach to it.
+        // No Window scene: the main window is an AppKit NSWindow owned by MainWindowController (see there for why).
+        // The menu bar extra is the only SwiftUI scene; app-wide commands attach to it.
         MenuBarExtra {
             MenuBarPanel(model: appDelegate.model)
         } label: {
@@ -33,8 +28,8 @@ struct TetherKitNextApplication: App {
         .menuBarExtraStyle(.window)
         .commands {
             CommandGroup(replacing: .newItem) {}
-            // Without a Window scene SwiftUI provides no File ▸ Close; ⌘W
-            // hides the window like the red button (menu-bar-only mode).
+            // Without a Window scene SwiftUI provides no File ▸ Close; ⌘W hides the window like the red button
+            // (menu-bar-only mode).
             CommandGroup(after: .newItem) { CloseWindowMenuItem(model: appDelegate.model) }
             CommandGroup(replacing: .appInfo) { AboutMenuItem(model: appDelegate.model) }
             CommandGroup(after: .appInfo) { AppMenuItems(model: appDelegate.model) }
@@ -45,16 +40,13 @@ struct TetherKitNextApplication: App {
 
 /// Keeps the Dock icon in sync with the main window.
 ///
-/// The previous implementation flipped the activation policy from SwiftUI's
-/// `onDisappear`, which does not fire reliably when a `Window` scene is closed
-/// — the window was gone but the Dock icon stayed. AppKit's window
-/// notifications are authoritative, so the policy is derived from them: any
-/// visible, non-panel window → `.regular`; none → `.accessory`.
+/// The activation policy is derived from AppKit window notifications, not SwiftUI's `onDisappear`, which does
+/// not fire reliably when a window is closed and would leave the Dock icon behind (AGENTS.md pitfall 19).
+/// Any visible, non-panel window gives `.regular`; none gives `.accessory`.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// The single app model, shared by the main window and the menu bar
-    /// extra. Owned here (not by the App struct) because the AppKit-owned
-    /// main window is created from `applicationDidFinishLaunching`.
+    /// The single app model, shared by the main window and the menu bar extra. Owned here (not by the App struct)
+    /// because the AppKit-owned main window is created from `applicationDidFinishLaunching`.
     let model = AppModel()
     private var observers: [NSObjectProtocol] = []
 
@@ -77,8 +69,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
-        // CI: render every screen to PNG and exit (UISnapshotRenderer). The model
-        // is never started, so no daemon, USB or network access happens.
+        // CI: render every screen to PNG and exit (UISnapshotRenderer). The model is never started, so no daemon,
+        // USB or network access happens.
         if let directory = UISnapshotRenderer.outputDirectory {
             Task { await UISnapshotRenderer.run(to: directory) }
             return
@@ -113,10 +105,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
-    /// Dock icon click or Finder double-click while the app is running.
-    /// Reaches us now that SwiftUI owns no window scene; reopen the main
-    /// window instead of doing nothing (menu-bar-only mode has no Dock icon,
-    /// but a Finder double-click still lands here).
+    /// Dock icon click or Finder double-click while the app is running. The main window is AppKit-owned, so
+    /// reopen events arrive here; reopen the window instead of doing nothing (menu-bar-only mode has no Dock
+    /// icon, but a Finder double-click still lands here).
     func applicationShouldHandleReopen(_ sender: NSApplication,
                                        hasVisibleWindows flag: Bool) -> Bool {
         if !(MainWindowController.shared?.isVisible ?? true) {
@@ -138,16 +129,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Real document-style windows, as opposed to the menu bar extra's panel,
-    /// the status item itself, popovers and alerts' sheets.
+    /// Real document-style windows, as opposed to the menu bar extra's panel, the status item itself, popovers
+    /// and alerts' sheets.
     private static func isAppWindow(_ window: NSWindow) -> Bool {
         !(window is NSPanel) && window.canBecomeMain
             && window.styleMask.contains(.titled)
     }
 }
 
-/// "About TetherKitNext", replaced so the panel carries the vendor credit and
-/// a link to its website.
+/// "About TetherKitNext", replaced so the panel carries the vendor credit and a link to its website.
 private struct AboutMenuItem: View {
     var model: AppModel
 
@@ -161,8 +151,8 @@ private struct AppMenuItems: View {
     var model: AppModel
 
     var body: some View {
-        // Read the revision so the whole group re-renders on a language switch
-        // (see docs/GUI-ARCHITECTURE.md, SwiftUI and global lookup tables).
+        // Read the revision so the whole group re-renders on a language switch (see docs/GUI-ARCHITECTURE.md,
+        // SwiftUI and global lookup tables).
         let _ = model.languageRevision
 
         Button(L(.menuCheckForUpdates)) {
@@ -200,8 +190,8 @@ struct LanguagePicker: View {
     }
 }
 
-/// View ▸ Use Simple View / Use Detailed View (⇧⌘L). Hidden until a layout
-/// has been chosen (setup assistant and chooser come first).
+/// View ▸ Use Simple View / Use Detailed View (⇧⌘L). Hidden until a layout has been chosen (setup assistant
+/// and chooser come first).
 private struct LayoutMenuItem: View {
     var model: AppModel
 

@@ -2,22 +2,13 @@ import Foundation
 
 // All user-facing messages of the GUI and the helper.
 //
-// Supported languages:
-//   - Spanish (es)
-//   - English (en)
-//   - Chinese (zh)
-//   - Japanese (ja)
-//   - German (de)
-//   - Korean (ko)
-// Default to English when the system language is not available.
+// Supported languages: Spanish (es), English (en), Chinese (zh), Japanese (ja), German (de), Korean (ko).
+// English is the default when the system language is not available.
 //
-// * Placeholder rules *
-//
-//   Goes through `String(format:)`, printf style: `%@` string, `%ld` integer, `%.1f` float.
-//   The placeholders across all languages must correspond one to one (count, order, type).
-//   When a translation needs a different word order, switch to the positional form (`%1$@`, `%2$ld`).
-//
-//   These rules are checked entry by entry by LocalizationTests in TetherKitNextIPCTests.
+// Placeholder rules: messages go through `String(format:)`, printf style: `%@` string, `%ld` integer,
+// `%.1f` float. The placeholders across all languages must correspond one to one (count, order, type). When
+// a translation needs a different word order, use the positional form (`%1$@`, `%2$ld`). LocalizationTests
+// in TetherKitNextIPCTests checks these rules entry by entry.
 
 /// The identifier of a message.
 public enum L10nKey: String, CaseIterable, Sendable {

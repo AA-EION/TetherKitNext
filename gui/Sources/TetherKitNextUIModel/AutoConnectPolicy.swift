@@ -5,18 +5,18 @@ import Foundation
 /// The rules exist so that plugging in a phone never takes over a Mac that is
 /// already online:
 ///
-/// 1. **Only on arrival.** A device triggers once per plug-in. If the user
+/// 1. Only on arrival. A device triggers once per plug-in. If the user
 ///    disconnects, it stays disconnected until it is unplugged and plugged in
 ///    again (or the app restarts). A failed or cancelled attempt counts too, so
 ///    there is no retry loop and no repeated Touch ID prompts.
-/// 2. **Never with another network.** If the Mac has Wi-Fi or Ethernet (other
+/// 2. Never with another network. If the Mac has Wi-Fi or Ethernet (other
 ///    than our own interfaces), nothing happens. The device waits instead.
-/// 3. **Failover only when the loss is stable.** If that other network goes
+/// 3. Failover only when the loss is stable. If that other network goes
 ///    away while the device is still plugged in, the device is connected only
 ///    after the Mac has been without it for `offlineGracePeriod`, so Wi-Fi
 ///    roaming or a short drop never triggers it. An unknown network state
 ///    (before the first reading) counts as "has a network".
-/// 4. **Only when idle.** Not while a session runs, starts or stops, or while
+/// 4. Only when idle. Not while a session runs, starts or stops, or while
 ///    another action is in progress.
 public struct AutoConnectPolicy: Sendable {
     /// How long the Mac must have had no other network before a waiting

@@ -5,10 +5,9 @@ import TetherKitNextUIModel
 /// The simple layout: a device chip, one round power button, a status line
 /// with live speed, and a gear for settings.
 ///
-/// What it deliberately leaves to the detailed view: charts, logs, MTU/MAC,
-/// the static-IP form, "route all traffic", interface names and the advanced
-/// tools. What it must still handle, because otherwise the simple view would
-/// be a dead end:
+/// What it leaves to the detailed view: charts, logs, MTU/MAC, the static-IP form, "route all traffic",
+/// interface names and the advanced tools. What it must still handle, because otherwise the simple view
+/// would be a dead end:
 ///   * several devices (the chip becomes a picker),
 ///   * failures (plain-language headline + Dismiss),
 ///   * local devices without DHCP (one-click session-only address, or a way

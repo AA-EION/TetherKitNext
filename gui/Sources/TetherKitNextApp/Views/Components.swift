@@ -43,7 +43,8 @@ struct CopyableCommand: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(command, forType: .string)
                 copied = true
-                // Restore after 2 seconds. What is given is the confirmation "copied", not a state that requires user action.
+                // Restore after 2 seconds. What is given is the confirmation "copied", not a state that requires user
+                // action.
                 Task {
                     try? await Task.sleep(for: .seconds(2))
                     copied = false

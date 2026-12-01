@@ -5,36 +5,24 @@ import TetherKitNextUIModel
 
 /// Owns the main window as a plain AppKit `NSWindow`.
 ///
-/// ★ Why not a SwiftUI `Window` scene ★
+/// Why not a SwiftUI `Window` scene (AGENTS.md pitfall 29): with a `MenuBarExtra` alongside, SwiftUI recreates
+/// a closed `Window` scene whenever the windowless app is activated, which clicking the menu bar item does,
+/// and dismissing the resurrected window after the fact still let it flash. With no window scene SwiftUI has
+/// nothing to resurrect. Presentation also becomes deterministic: the window exists from
+/// `applicationDidFinishLaunching`, also for bare `swift run` binaries, and `applicationShouldHandleReopen`
+/// (Dock / Finder double-click in menu-bar-only mode) reaches us. SwiftUI still renders everything inside an
+/// `NSHostingController` with toolbar and title bridging, so `.toolbar` / `.navigationTitle` in ContentView
+/// keep working.
 ///
-///   * With a `MenuBarExtra` alongside, SwiftUI recreates a closed `Window`
-///     scene whenever the windowless app is activated, which clicking the menu
-///     bar item does. Dismissing the resurrected window after the fact still let
-///     it flash. With no window scene, SwiftUI has nothing to resurrect.
-///   * Presentation becomes deterministic: the window exists from
-///     `applicationDidFinishLaunching`, also for bare `swift run` binaries, and
-///     `applicationShouldHandleReopen` (Dock / Finder double-click while in
-///     menu-bar-only mode) reaches us, so reopening brings it back.
+/// Closing: `isReleasedWhenClosed = false`, so the red button, File ▸ Close (⌘W) and `close()` only order the
+/// window out. The SwiftUI view tree stays alive (cheap, and reopening is instant); AppDelegate's window
+/// notifications drop the app to the `.accessory` policy (menu-bar-only mode).
 ///
-///   SwiftUI still renders everything inside it: an `NSHostingController`
-///   with toolbar and title bridging, so `.toolbar` / `.navigationTitle` in
-///   ContentView keep working.
-///
-/// ★ Closing ★
-///
-///   `isReleasedWhenClosed = false`: the red button, File ▸ Close (⌘W) and
-///   `close()` only order the window out. The SwiftUI view tree stays alive
-///   (cheap, and reopening is instant); AppDelegate's window notifications
-///   drop the app to the `.accessory` policy (menu-bar-only mode).
-///
-/// ★ Size stability ★
-///
-///   `sizingOptions = [.minSize]`: the hosting controller pushes only the
-///   content's minimum size into the window. Its default also publishes the
-///   preferred (intrinsic) size, and pages have different intrinsic heights,
-///   so switching pages would resize the window, which macOS 26 animates in
-///   step with the content change. Set before the controller becomes the
-///   window's content, so the first layout already uses it.
+/// Size stability: `sizingOptions = [.minSize]` makes the hosting controller push only the content's minimum
+/// size into the window. By default it also publishes the preferred (intrinsic) size, and pages differ in
+/// intrinsic height, so switching pages would resize the window, which macOS 26 animates in step with the
+/// content change. It is set before the controller becomes the window's content, so the first layout already
+/// uses it.
 @MainActor
 final class MainWindowController: NSObject, NSWindowDelegate {
     /// Set once at launch by AppDelegate; nil only before that.
@@ -74,8 +62,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         window.contentMinSize = NSSize(width: Design.Window.minWidth,
                                        height: Design.Window.minHeight)
         window.contentViewController = hosting
-        // contentViewController adopts the controller's view size; put the
-        // design size back before restoring any saved frame.
+        // contentViewController adopts the controller's view size; put the design size back before restoring any
+        // saved frame.
         window.setContentSize(NSSize(width: Design.Window.defaultWidth,
                                      height: Design.Window.defaultHeight))
         window.center()
@@ -93,17 +81,16 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     private var isCompact = false
     private static let fullFrameKey = "MainWindowFullFrame"
 
-    /// Resizes the window for a layout: the simple view is a small, fixed
-    /// window; the detailed view gets back its last frame (remembered across
-    /// launches) or the default size. The top-left corner stays put.
+    /// Resizes the window for a layout: the simple view is a small, fixed window; the detailed view gets back its
+    /// last frame (remembered across launches) or the default size. The top-left corner stays put.
     func applyLayout(compact: Bool, animate: Bool) {
         guard compact != isCompact else { return }
         isCompact = compact
         if compact {
             UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: Self.fullFrameKey)
             window.styleMask.remove(.resizable)
-            // A bare window: no title text or separator, the content runs
-            // up under the traffic lights (SimpleView keeps clear of them).
+            // A bare window: no title text or separator; the content runs up under the traffic lights (SimpleView
+            // keeps clear of them).
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.titlebarSeparatorStyle = .none
@@ -140,8 +127,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         }
     }
 
-    /// Shows the window and brings the app forward. Idempotent: safe from
-    /// launch, the menu bar panel, and Dock / Finder reopen alike.
+    /// Shows the window and brings the app forward. Idempotent: safe from launch, the menu bar panel, and Dock /
+    /// Finder reopen alike.
     func present() {
         if NSApp.activationPolicy() != .regular {
             NSApp.setActivationPolicy(.regular)
@@ -153,9 +140,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         NSApp.activate()
     }
 
-    /// File ▸ Close (⌘W). A minimized main window is never key, so
-    /// `NSApp.keyWindow?.performClose` alone would do nothing for it; fall
-    /// back to closing the main window when nothing else is key.
+    /// File ▸ Close (⌘W). A minimized main window is never key, so `NSApp.keyWindow?.performClose` alone would do
+    /// nothing for it; fall back to closing the main window when nothing else is key.
     func closeFrontWindow() {
         if let key = NSApp.keyWindow {
             key.performClose(nil)
@@ -198,8 +184,8 @@ private struct MainWindowRoot: View {
             .onChange(of: compact) { _, compact in
                 MainWindowController.shared?.applyLayout(compact: compact, animate: true)
             }
-            // Rebuild on a language switch (SwiftUI cannot see the global
-            // string table change; docs/GUI-ARCHITECTURE.md).
+            // Rebuild on a language switch (SwiftUI cannot see the global string table change;
+            // docs/GUI-ARCHITECTURE.md).
             .id(model.languageRevision)
     }
 }

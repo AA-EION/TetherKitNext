@@ -7,7 +7,7 @@ import TetherKitNextUIModel
 
 /// Preference keys shared between views.
 enum PreferenceKey {
-    /// Show live rates next to the menu bar icon (upstream issue #1).
+    /// Show live rates next to the menu bar icon.
     static let menuBarShowsSpeed = "menuBarShowsSpeed"
     /// Existing key: `defaults write com.tetherkitnext.app updateCheckDisabled -bool YES`.
     static let updateCheckDisabled = "updateCheckDisabled"

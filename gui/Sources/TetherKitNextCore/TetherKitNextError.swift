@@ -26,7 +26,8 @@ public struct TetherKitNextError: LocalizedError, Sendable {
         self.domain = Domain(rawValue: error.domain) ?? .generic
         self.code = error.code
         let text = String(fixedCArray: error.message)
-        // On the argument-validation failure branches the C side does not necessarily fill in a message (such as a plain null-pointer check),
+        // On the argument-validation failure branches the C side does not necessarily fill in a message (such as a
+        // plain null-pointer check),
         // and in that case giving a fallback sentence is better than showing an empty error box on the UI.
         self.message = text.isEmpty ? L(.libraryGenericFailure, Int(result)) : text
     }
