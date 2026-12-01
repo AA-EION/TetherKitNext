@@ -10,19 +10,27 @@
 # Swift 6.3, which CodeQL supports.
 #
 # libusb is built *before* `init`, so CodeQL traces only our own code.
+#
+# Shared-runner policy (AGENTS.md section 10): draft PRs analyze only the
+# Linux languages (Actions, Python); the macOS ones (C/C++, Swift) run when the
+# PR is ready for review, on main, weekly and on manual runs. Docs-only changes
+# skip it entirely.
 
 name: CodeQL
 
 on:
   push:
     branches: [main]
+    paths-ignore: ["**/*.md", "docs/**"]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ["**/*.md", "docs/**"]
   schedule:
     - cron: "27 3 * * 1"  # weekly, so new queries also run on unchanged code
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -40,19 +48,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - language: c-cpp
-            runner: macos-26
-            build-mode: manual
-          - language: swift
-            runner: macos-26
-            build-mode: manual
-          - language: actions
-            runner: ubuntu-latest
-            build-mode: none
-          - language: python  # build scripts (icon, DMG background)
-            runner: ubuntu-latest
-            build-mode: none
+        # Draft PRs: Linux languages only (no macOS runner).
+        include: >-
+          ${{ fromJSON(github.event.pull_request.draft
+            && '[{"language":"actions","runner":"ubuntu-latest","build-mode":"none"},
+                 {"language":"python","runner":"ubuntu-latest","build-mode":"none"}]'
+            || '[{"language":"c-cpp","runner":"macos-26","build-mode":"manual"},
+                 {"language":"swift","runner":"macos-26","build-mode":"manual"},
+                 {"language":"actions","runner":"ubuntu-latest","build-mode":"none"},
+                 {"language":"python","runner":"ubuntu-latest","build-mode":"none"}]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:

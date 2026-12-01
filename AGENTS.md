@@ -3,6 +3,8 @@
 > This file serves as the **working memory** for AI agents and human maintainers.
 > Update the corresponding sections after completing a commit. Read this file before starting any work to avoid repeating known pitfalls.
 >
+> **Shared-runner policy is mandatory**: before pushing anything, read [Section 10](#10-ci--shared-macos-runner-policy-mandatory-always). Every push can start macOS jobs on runners that other projects share.
+>
 > **Naming**: Starting in 1.0, this project was renamed **TetherKitNext** (maintained by Issen Software Group, forked from `XiaoMiku01/TetherKit`). Identifiers in the historical entries prior to row 42 of Section 5 were batch-renamed alongside the codebase and describe behavior at the time they were written (originally named `TetherKit` / `tetherkit-cli` / `com.tetherkit.*`).
 
 ---
@@ -96,8 +98,11 @@ Verified on: macOS 26.5.1 (Darwin 25.5.0), Apple Silicon `arm64`, Apple Clang 21
 
 ```
 TetherKitNext/
-├── AGENTS.md              Agent and maintainer working memory
+├── AGENTS.md              Agent and maintainer working memory (section 10: CI policy)
 ├── README.md              User-facing documentation (English)
+├── CONTRIBUTING.md        How to contribute, incl. the shared-runner CI rules
+├── CODE_OF_CONDUCT.md     Contributor Covenant 2.1
+├── SECURITY.md            Private vulnerability reporting, supported versions
 ├── LICENSE, NOTICE.md     MIT license; upstream attribution and third-party notices
 ├── CMakeLists.txt         Top-level CMake build configuration
 ├── .clang-format          Code formatting rules (Google style base, 100 columns)
@@ -128,7 +133,7 @@ TetherKitNext/
 │   ├── Resources/              App-Info.plist, LaunchDaemon plist, AppIcon, third-party license texts (Sparkle)
 │   └── Scripts/                Build and helper uninstall scripts
 ├── scripts/               libusb build, release build, CI certificate import, DMG packaging (dmg/ assets), Sparkle appcast + signature check
-├── .github/               CI + release workflows (SHA-pinned actions), Dependabot, release notes template
+├── .github/               CI + release workflows (SHA-pinned actions), Dependabot, release notes template, PR template, issue forms
 ├── tests/                 doctest unit test suite
 ├── benchmarks/            Lightweight benchmark harness and microbenchmarks
 ├── third_party/           Vendored doctest 2.4.12 (tests only) and its CMakeLists.txt
@@ -246,14 +251,14 @@ Legend: `✅ Completed` `🚧 In Progress` `⬜ Not Started`
 | 43 | `feat(gui): Touch ID confirmation for privileged actions (1.1.0)` | ✅ | `LAContext` + Team ID XPC pinning + `admin` group check; XPC rev 5 |
 | 44 | `fix(gui): make background component restart reliable on first click (1.1.1)` | ✅ | `HelperInstaller.reregister()` waits for `launchd` state transition and retries |
 | 45 | `feat(gui): add Spanish/Japanese/German/Korean i18n, donations, licenses sheet, and graceful disconnect (1.2.0)` | ✅ | Full 6-language L10n tables; non-blocking deadSession teardown in helper; LicensesSheet fallback; GUI supports 6 languages but the C++ library only en/zh (`Language.cValue` falls back to English); failed sessions stay visible (no forced reset to idle) |
-| 46 | `security` + `feat(gui)`: SHA-pinned CI actions, spawn fd hygiene, macOS 27 CI, AppKit-owned main window, SDK stamp, opt-in Advanced → Interfaces, local-link devices | 🚧 | Draft PR. libusb 1.0.30 still latest (hash re-verified). Local-link devices (drones, controllers, goggles, gadget boards): live `LinkAssessment`, passive peer IPv4 (`peer_address.h`, `tk_session_status_t.peer_ipv4`), service demotion when no router, session-only address. Then a deep cleanup: remaining Chinese translated (tests, CMake, benchmarks, CI), review-driven fixes (pitfalls 37-42), dead code removed. Then ideas from upstream XiaoMiku01/TetherKit PRs #6, #19, #22-#25 (pitfalls 43-44), and later #21, #29, #30 (persistent failure banner with Dismiss, network settings editable before connecting; pitfall 47). Then self-update with Sparkle (pitfall 48, docs/GUI-ARCHITECTURE.md 4.10). Then the Simple/Detailed layouts (chooser after setup, one-time announcement for updated installs, ⇧⌘L) and opt-in auto-connect (pitfall 49). See docs/MACOS-27.md, docs/ADVANCED-TOOLS.md, docs/LOCAL-DEVICES.md, SECURITY-AUDIT addendum |
+| 46 | `security` + `feat(gui)`: SHA-pinned CI actions, spawn fd hygiene, macOS 27 CI, AppKit-owned main window, SDK stamp, opt-in Advanced → Interfaces, local-link devices | 🚧 | Draft PR. libusb 1.0.30 still latest (hash re-verified). Local-link devices (drones, controllers, goggles, gadget boards): live `LinkAssessment`, passive peer IPv4 (`peer_address.h`, `tk_session_status_t.peer_ipv4`), service demotion when no router, session-only address. Then a deep cleanup: remaining Chinese translated (tests, CMake, benchmarks, CI), review-driven fixes (pitfalls 37-42), dead code removed. Then ideas from upstream XiaoMiku01/TetherKit PRs #6, #19, #22-#25 (pitfalls 43-44), and later #21, #29, #30 (persistent failure banner with Dismiss, network settings editable before connecting; pitfall 47). Then self-update with Sparkle (pitfall 48, docs/GUI-ARCHITECTURE.md 4.10). Then the Simple/Detailed layouts (chooser after setup, one-time announcement for updated installs, ⇧⌘L) and opt-in auto-connect (pitfall 49). Then UI snapshots on runners and the shared-runner CI policy (section 10, pitfall 50) with CONTRIBUTING, CODE_OF_CONDUCT and SECURITY. See docs/MACOS-27.md, docs/ADVANCED-TOOLS.md, docs/LOCAL-DEVICES.md, SECURITY-AUDIT addendum |
 
 ### Current Status (TetherKitNext, 2026-11-07)
 
 - **Distribution**: Signed and notarized universal DMG (`scripts/build-release.sh`, shared across CI and releases). In-app updates through **Sparkle 2.10.1** (user-confirmed; EdDSA feed at `releases/latest/download/appcast.xml`, stable releases only) when the release has the `SPARKLE_ED_PRIVATE_KEY` secret and the `SPARKLE_ED_PUBLIC_KEY` variable; otherwise check-only. Security audit documented in [docs/SECURITY-AUDIT.md](docs/SECURITY-AUDIT.md).
 - **Privileged Daemon**: `SMAppService` with label `com.tetherkitnext.helperd`, executed in-place from the `.app` bundle; automatically cleans up legacy `com.tetherkit.helper` installs on first run. XPC protocol revision 5.
 - **Tests**: 24 CTest suites (incl. `core.peer_address`); SwiftPM suites `TetherKitNextIPCTests` and `TetherKitNextUIModelTests` (panes, interface traffic, link assessment). Test names and messages are English; only test data that checks multibyte handling or the zh table itself is Chinese.
-- **CI**: Native builds and tests on `macos-15`, `macos-26`, `macos-15-intel` and `xcode-27` (macOS 27 Golden Gate), universal `.app` + DMG packaging, Intel hardware DMG installation smoke test, ThreadSanitizer, `feth` ABI gate (also on macOS 27), and a macOS 27 GUI build + launch smoke test. All third-party actions are pinned to commit SHAs (Dependabot updates them). **CodeQL** (`codeql.yml`: c-cpp, swift, actions; security-extended; weekly + PRs; pinned to macOS 26 / Xcode 26) and **Lint** (`lint.yml`: clang-format 18 on changed lines, blocking; clang-tidy on changed sources, advisory).
+- **CI** (tiered by the shared-runner policy, section 10): Native builds and tests on `macos-15`, `macos-26`, `macos-15-intel` and `xcode-27` (macOS 27 Golden Gate), universal `.app` + DMG packaging, Intel hardware DMG installation smoke test, ThreadSanitizer, `feth` ABI gate (also on macOS 27), and a macOS 27 GUI build + launch smoke test. All third-party actions are pinned to commit SHAs (Dependabot updates them). **CodeQL** (`codeql.yml`: c-cpp, swift, actions; security-extended; weekly + PRs; pinned to macOS 26 / Xcode 26) and **Lint** (`lint.yml`: clang-format 18 on changed lines, blocking; clang-tidy on changed sources, advisory).
 
 ### Historical Upstream Status (Recorded at v0.1.5)
 
@@ -399,6 +404,7 @@ RNDIS negotiation complete: version 1.0, MTU 1500, device aggregation limit 1580
 47. **The daemon reports `.failed` exactly once, then drops the dead session** (the next `sessionStatus` is `.idle`). Every reader of `sessionStatus` in the app must hand a failed status to `AppModel.apply(status:)`, which keeps it as `lastFailure` until the user dismisses it or starts a new session. Classify failures only by the libusb error *name* (`SessionFailureCause`), never by localized wording.
 48. **Sparkle self-update invariants.** (a) `CFBundleVersion` is the Release workflow's run number and Sparkle compares it, so releases must only come from `release.yml` (another workflow's run numbers are unrelated and could go backwards). (b) The public key (`SPARKLE_ED_PUBLIC_KEY` variable) and private key (`SPARKLE_ED_PRIVATE_KEY` secret) must be a pair; the release job proves it with `scripts/verify-sparkle-signature.swift` before publishing. Never skip that step. (c) Copy `Sparkle.framework` with `ditto` and re-sign it inside-out before the app (Downloader.xpc keeps its entitlements). (d) Keep `SUAllowsAutomaticUpdates` off: updates are always user-confirmed. (e) Replacing the app does not restart the daemon; `restartHelperAfterUpdateIfNeeded()` does, only with no session running.
 49. **Layouts and auto-connect.** (a) `InterfaceStylePreference.migrateIfNeeded` must run first in `AppModel.start()`: "existing install" is measured as "the preferences domain was non-empty before this launch wrote anything", and the decision is stored once (`interfaceStyleDecided`), so a new user who quit mid-setup is not later treated as existing. (b) The layout chooser comes **after** the setup assistant (the daemon must work first). (c) Auto-connect never starts a session while the Mac has Wi-Fi/Ethernet (NWPathMonitor; our `feth*` excluded; unknown = online), fires once per plug-in, treats a running/stopped session as "handled", and needs a stable 10 s offline period before failover. All of it is in `AutoConnectPolicy` (unit-tested); keep the rules there, not in views. (d) The simple window is fixed-size (`SimpleView.windowSize`); `MainWindowController.applyLayout` remembers the detailed frame across launches.
+50. **Never waste shared macOS runners** (section 10). One push used to start ~35 macOS jobs (push + pull_request duplicates, a matrix per workflow, about ten pushes in a day), and a single snapshot job then queued for over half an hour. Keep PRs draft while iterating, batch pushes, test locally, don't re-run macOS jobs for cosmetic changes, and justify any new macOS job.
 
 ---
 
@@ -492,3 +498,36 @@ export TETHERKITNEXT_SPARKLE_PUBLIC_KEY="<public key>"   # omit to build a check
 ```
 
 To test an update end to end, install an older signed build, publish a newer one (or serve a local appcast through `TETHERKITNEXT_SPARKLE_FEED_URL` at build time; it must be https), and use **Check for Updates…**.
+
+---
+
+## 10. CI & Shared macOS Runner Policy (**Mandatory, Always**)
+
+GitHub-hosted macOS runners are shared and scarce. GitHub's documented limit is **5 concurrent macOS jobs** on Free/Pro/Team plans (50 on Enterprise), and "during periods of high demand, jobs that run on macOS runners may take longer to start." AI-driven development multiplies branches, pushes and runs. This project must stay a good neighbour **without weakening what is checked before a merge or a release**. Every agent and maintainer follows these rules; changing them needs the maintainer's explicit approval.
+
+### 10.1 What runs when (implemented in the workflows; keep it this way)
+
+| Trigger | macOS jobs |
+|---|---|
+| Docs-only change (`*.md`, `docs/`, licence, issue templates) | **None** (`ci.yml` `plan` job; CodeQL `paths-ignore`) |
+| Push to a **draft** PR | **Fast set, 2 jobs**: `C++ + feth ABI · macos-26`, `Universal app + DMG`. CodeQL runs its Linux languages only; clang-tidy is skipped |
+| PR **ready for review** (and pushes to it), push to `main`, weekly schedule, manual run | **Full set**: C++ + feth ABI on macos-15/26/15-intel/xcode-27, universal app, Intel/old-macOS DMG install test, macOS 27 GUI, ThreadSanitizer, CodeQL C/C++ + Swift, clang-tidy |
+| DMG layout scripts changed (`scripts/make-dmg.sh`, `scripts/dmg/`) on a full run | + Finder DMG window check |
+| `ui-snapshots` label, PR leaving draft with GUI changes, or manual run | UI snapshots (macOS 26 + 15) |
+| `v*` tag | Release build (one job) |
+
+- `push` triggers only on `main`; branches are covered by their PR. **Never** add `push: branches: ["**"]` back: it doubled every run.
+- Concurrency groups use `github.event.pull_request.number || github.ref`, so a new push cancels the previous run of the same PR.
+- `CI result` (`ci.yml` `result` job) is the single required check: it always reports, so skipped jobs never block a merge, and failed or cancelled ones fail it.
+- One VM per OS: build once, run unit tests and the root `feth` gate in the same job. Don't split jobs that run on the same OS without a reason.
+
+### 10.2 Rules for agents and contributors
+
+1. **Open PRs as draft and iterate there.** Mark ready for review only when the work is complete; that triggers the full set once.
+2. **Batch pushes.** Commit freely, push related commits together. Don't push to "see if it compiles" what you can compile or test locally; on a Mac, run `ctest` and `swift test` first.
+3. **Run local checks first**: clang-format on changed lines (pitfall 45), unit tests, script syntax, and `actionlint` for workflow edits.
+4. **Docs-only or workflow-only commits that need no run**: add `[skip ci]` to the commit message (works for `push` and `pull_request`; it must be the PR's HEAD commit).
+5. **Never re-run macOS jobs for cosmetic checks**, never "Re-run all jobs" for one failure (re-run the failed job only), and never re-trigger a run to "refresh" results. Don't push while a needed macOS run is still queued: it cancels that run and puts a new one at the back of the queue.
+6. **UI screenshots on purpose**: request them once per batch of UI changes (label or manual run), never per push.
+7. **No new macOS jobs, matrix entries, schedules or longer timeouts without a written reason** in the PR. Move anything that doesn't need macOS to Linux.
+8. **Report queue time honestly.** If a macOS job is queued, say so and wait (or work on something else); don't retrigger it.

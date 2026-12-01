@@ -346,6 +346,12 @@ export TETHERKITNEXT_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)
 
 ---
 
+## Contributing
+
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) (building, tests, and
+how we keep CI light on GitHub's shared macOS runners) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+Report security problems privately as described in [SECURITY.md](SECURITY.md).
+
 ## Support & Donations
 
 TetherKitNext is free and open-source software. If it has been helpful to you, consider supporting its ongoing development:

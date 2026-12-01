@@ -4,14 +4,32 @@
 # GitHub's hosted macOS runners are Apple Silicon VMs, plus an Intel image
 # (macos-15-intel) that we use to prove the universal binary really runs on
 # x86_64 hardware, not just under Rosetta.
+#
+# ★ Shared-runner policy (AGENTS.md section 10, CONTRIBUTING.md) ★
+#
+#   macOS runners are a shared, scarce resource (a handful of concurrent jobs
+#   per account, long queues at peak). The `plan` job (Linux, seconds) picks:
+#     skip  docs-only change            → no macOS job at all
+#     fast  draft pull request          → 2 macOS jobs: macOS 26 build + unit +
+#                                         root feth tests, universal app + DMG
+#     full  ready PR, main, weekly,     → every OS, Intel install test, macOS 27
+#           manual run                    GUI, ThreadSanitizer (+ DMG Finder
+#                                         check when the DMG scripts change)
+#   Nothing is merged or released without the full set. `CI result` is the
+#   single check to require in branch protection: it always reports.
 
 name: CI
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]
     tags-ignore: ["v*"]  # release.yml handles tags
   pull_request:
+    # ready_for_review: leaving draft triggers the full set.
+    types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    # Weekly full run: catches runner-image and macOS updates between changes.
+    - cron: "41 4 * * 2"
   workflow_dispatch:
     inputs:
       prerelease_tag:
@@ -23,7 +41,8 @@ on:
         type: string
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Keyed on the PR number, so a new push cancels the previous run of that PR.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -31,19 +50,93 @@ permissions:
 
 jobs:
   # ----------------------------------------------------------------------------
-  # Native build + unit tests on each supported runner architecture/OS.
-  # None of the tests need root or a USB device; feth/BPF cases skip themselves
-  # without TETHERKITNEXT_ROOT_TESTS (the abi-check job runs them as root).
+  # Decide what this run needs (see the header). Linux, no macOS minutes.
+  # ----------------------------------------------------------------------------
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.plan.outputs.code }}
+      full: ${{ steps.plan.outputs.full }}
+      dmg: ${{ steps.plan.outputs.dmg }}
+      oses: ${{ steps.plan.outputs.oses }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Plan
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base=""
+          if [ "$EVENT" = pull_request ]; then
+            base="$(git merge-base "$PR_BASE" HEAD)"
+          elif [ "$EVENT" = push ] && [ -n "$BEFORE" ] \
+               && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] \
+               && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            base="$BEFORE"
+          fi
+          if [ -n "$base" ]; then
+            changed="$(git diff --name-only "$base" HEAD)"
+          else
+            changed="(scheduled or manual run: everything)"
+          fi
+          printf 'Changed files:\n%s\n' "$changed"
+
+          # Docs-only: Markdown anywhere, docs/, licence and community files.
+          code=true
+          if [ -n "$base" ] && [ -n "$changed" ] && ! printf '%s\n' "$changed" \
+               | grep -vqE '(\.md$|^docs/|^LICENSE$|^\.github/ISSUE_TEMPLATE/|^\.github/FUNDING\.ya?ml$)'; then
+            code=false
+          fi
+          full=true
+          if [ "$EVENT" = pull_request ] && [ "$DRAFT" = true ]; then full=false; fi
+          dmg=false
+          if [ "$full" = true ] && { [ -z "$base" ] || printf '%s\n' "$changed" \
+               | grep -qE '^(scripts/make-dmg\.sh|scripts/dmg/|\.github/workflows/ci\.yml)'; }; then
+            dmg=true
+          fi
+          if [ "$full" = true ]; then
+            oses='["macos-15","macos-26","macos-15-intel","xcode-27"]'
+          else
+            oses='["macos-26"]'
+          fi
+          {
+            echo "code=$code"; echo "full=$full"; echo "dmg=$dmg"; echo "oses=$oses"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### CI plan"
+            if [ "$code" = false ]; then echo "Docs-only change: no macOS jobs."
+            elif [ "$full" = true ]; then echo "Full set on: $oses (DMG Finder check: $dmg)"
+            else echo "Draft PR: fast set (macOS 26 build + tests, universal app). Mark the PR ready for review for the full set."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ----------------------------------------------------------------------------
+  # Native build + unit tests, then the feth/BPF cases as root (the private-ABI
+  # gate), on each supported runner OS/architecture. One VM per OS: building
+  # once and running both test sets saves a whole macOS job per OS.
+  #
+  # The biggest long-term risk is xnu changing struct if_fake_request. The root
+  # step is a gate, not a signal: skipped root tests must fail it.
   # ----------------------------------------------------------------------------
   native:
-    name: C++ · ${{ matrix.os }}
+    name: C++ + feth ABI · ${{ matrix.os }}
+    needs: plan
+    if: needs.plan.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         # xcode-27 is GitHub's macOS 27 (Golden Gate) image: Apple silicon only.
-        os: [macos-15, macos-26, macos-15-intel, xcode-27]
+        os: ${{ fromJSON(needs.plan.outputs.oses) }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -81,6 +174,25 @@ jobs:
           ./build/bin/tetherkitnext-cli --version
           ./build/bin/tetherkitnext-cli --list
 
+      - name: Disable feth hardware checksum offload
+        run: sudo sysctl -w net.link.fake.hwcsum=0
+      - name: feth ABI gate (feth/BPF cases as root)
+        # bash (not the default `bash -e`) adds -o pipefail, so a failing ctest is not
+        # masked by `| tee`; without it the gate below could pass with red root tests.
+        shell: bash
+        run: |
+          # Pin the log language: the gate greps for a message text.
+          sudo env TETHERKITNEXT_ROOT_TESTS=1 TETHERKITNEXT_LANG=en \
+            ctest --test-dir build -V -R 'net\.' 2>&1 | tee abi.log
+          # Skip notice is hard-coded in tests/test_net_link.cc.
+          if grep -q "needs root and TETHERKITNEXT_ROOT_TESTS=1" abi.log; then
+            echo "::error::feth cases were skipped; the ABI check did not run"; exit 1
+          fi
+          if ! grep -q "created virtual interface feth" abi.log; then
+            echo "::error::no feth creation in the log; cannot confirm the private ABI"; exit 1
+          fi
+          echo "✓ $(grep -m1 'created virtual interface feth' abi.log)"
+
   # ----------------------------------------------------------------------------
   # The shipping build: universal C++ + Swift, app bundle, DMG.
   #
@@ -90,6 +202,8 @@ jobs:
   # ----------------------------------------------------------------------------
   package:
     name: Universal app + DMG
+    needs: plan
+    if: needs.plan.outputs.code == 'true'
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -161,7 +275,8 @@ jobs:
   # ----------------------------------------------------------------------------
   intel-smoke:
     name: DMG on ${{ matrix.os }}
-    needs: package
+    needs: [plan, package]
+    if: needs.plan.outputs.full == 'true' && needs.plan.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -194,11 +309,13 @@ jobs:
   # What people see when they open the DMG: mount it in Finder and take a
   # screenshot (the install layout lives in .DS_Store, which nothing else
   # checks). Also shoots the latest published release for comparison.
-  # Diagnostic only: never fails the build.
+  # Diagnostic only: never fails the build. Runs only when the DMG layout can
+  # have changed (scripts/make-dmg.sh, scripts/dmg/) or on scheduled/manual runs.
   # ----------------------------------------------------------------------------
   dmg-look:
     name: DMG window · ${{ matrix.os }}
-    needs: package
+    needs: [plan, package]
+    if: needs.plan.outputs.dmg == 'true' && needs.plan.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -255,6 +372,8 @@ jobs:
   # ----------------------------------------------------------------------------
   gui-macos-27:
     name: GUI · macOS 27 (Xcode 27)
+    needs: plan
+    if: needs.plan.outputs.full == 'true' && needs.plan.outputs.code == 'true'
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -298,6 +417,8 @@ jobs:
   # ----------------------------------------------------------------------------
   tsan:
     name: ThreadSanitizer
+    needs: plan
+    if: needs.plan.outputs.full == 'true' && needs.plan.outputs.code == 'true'
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -315,51 +436,35 @@ jobs:
         run: ctest --test-dir build-tsan --output-on-failure
 
   # ----------------------------------------------------------------------------
-  # Private ABI drift gate: create/destroy a real feth pair as root.
-  #
-  # The biggest long-term risk is xnu changing struct if_fake_request. This job
-  # is a gate, not a signal: skipped root tests must fail it.
+  # The one check to require in branch protection. Always reports: skipped jobs
+  # (docs-only change, draft PR) count as passed, failed or cancelled ones fail.
+  # A draft PR therefore passes on the fast set; the full set runs when it is
+  # marked ready for review, and that run is what a merge must wait for.
   # ----------------------------------------------------------------------------
-  abi-check:
-    name: feth ABI · ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        # xcode-27 is GitHub's macOS 27 (Golden Gate) image: Apple silicon only.
-        os: [macos-15, macos-26, macos-15-intel, xcode-27]
+  result:
+    name: CI result
+    if: always()
+    needs: [plan, native, package, intel-smoke, gui-macos-27, tsan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-      - name: Build
+      - name: Summarize
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          FULL: ${{ needs.plan.outputs.full }}
         run: |
-          ./scripts/build-libusb.sh "$PWD/build/libusb-universal"
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            -DLibUSB_ROOT="$PWD/build/libusb-universal" -DTETHERKITNEXT_BUILD_BENCHMARKS=OFF
-          cmake --build build -j"$(sysctl -n hw.ncpu)"
-      - name: Disable feth hardware checksum offload
-        run: sudo sysctl -w net.link.fake.hwcsum=0
-      - name: Run feth/BPF cases as root
-        # bash (not the default `bash -e`) adds -o pipefail, so a failing ctest is not
-        # masked by `| tee`; without it the gate below could pass with red root tests.
-        shell: bash
-        run: |
-          # Pin the log language: the gate greps for a message text.
-          sudo env TETHERKITNEXT_ROOT_TESTS=1 TETHERKITNEXT_LANG=en \
-            ctest --test-dir build -V -R 'net\.' 2>&1 | tee abi.log
-          # Skip notice is hard-coded in tests/test_net_link.cc.
-          if grep -q "needs root and TETHERKITNEXT_ROOT_TESTS=1" abi.log; then
-            echo "::error::feth cases were skipped; the ABI check did not run"; exit 1
-          fi
-          # kNetCreated. (The previous gate grepped for a Chinese message ("feth created"), a string
-          # that stopped existing when log messages were localized — it could
-          # never pass.)
-          if ! grep -q "created virtual interface feth" abi.log; then
-            echo "::error::no feth creation in the log; cannot confirm the private ABI"; exit 1
-          fi
-          echo "✓ $(grep -m1 'created virtual interface feth' abi.log)"
+          echo "$RESULTS" | python3 -c "
+          import json, os, sys
+          needs = json.load(sys.stdin)
+          bad = {k: v['result'] for k, v in needs.items() if v['result'] in ('failure', 'cancelled')}
+          for k, v in needs.items():
+              print(f'{k:14} {v[\"result\"]}')
+          if bad:
+              print('::error::failed: ' + ', '.join(f'{k} ({v})' for k, v in bad.items()))
+              sys.exit(1)
+          if os.environ.get('FULL') != 'true':
+              print('::notice::fast set only (draft PR); the full set runs when the PR is ready for review')
+          "
 
   # ----------------------------------------------------------------------------
   # Optional: publish the tested DMG as a prerelease (manual runs only).
