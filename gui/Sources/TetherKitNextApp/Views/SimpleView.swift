@@ -91,29 +91,32 @@ struct SimpleView: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Several devices: the same chip as for one device (name · ready), plus a
+    /// small menu button to switch. A menu's own label shows only plain text on
+    /// macOS, so the chip is not put inside the menu.
     private var devicePicker: some View {
-        Menu {
-            Picker(L(.simpleChooseDevice), selection: $model.selectedDeviceID) {
-                ForEach(model.devices) { device in
-                    Text(device.displayName).tag(Optional(device.id))
+        HStack(spacing: Design.Spacing.tight) {
+            chip(icon: "iphone",
+                 title: model.selectedDevice?.displayName ?? L(.simpleChooseDevice),
+                 detail: L(.simpleDeviceReady), tint: .accentColor)
+            Menu {
+                Picker(L(.simpleChooseDevice), selection: $model.selectedDeviceID) {
+                    ForEach(model.devices) { device in
+                        Text(device.displayName).tag(Optional(device.id))
+                    }
                 }
+                .pickerStyle(.inline)
+            } label: {
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.callout.weight(.semibold))
+                    .padding(6)
             }
-            .pickerStyle(.inline)
-        } label: {
-            HStack(spacing: Design.Spacing.tight) {
-                Image(systemName: "iphone")
-                Text(model.selectedDevice?.displayName ?? L(.simpleChooseDevice))
-                    .fontWeight(.medium)
-                    .lineLimit(1)
-                Text("·").foregroundStyle(.tertiary)
-                Text(L(.simpleDeviceReady)).foregroundStyle(.secondary)
-            }
-            .font(.callout)
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(L(.simpleChooseDevice))
+            .accessibilityLabel(L(.simpleChooseDevice))
         }
-        .menuStyle(.button)
-        .buttonStyle(.bordered)
-        .fixedSize()
-        .help(L(.simpleChooseDevice))
     }
 
     // MARK: Status
@@ -246,8 +249,9 @@ private struct PowerButton: View {
                     .fill(isRunning ? AnyShapeStyle(Color.green.gradient)
                                     : AnyShapeStyle(.quaternary))
                 Circle()
-                    .strokeBorder(isRunning ? Color.green.opacity(0.35) : Color.secondary.opacity(0.25),
-                                  lineWidth: 3)
+                    .strokeBorder(isWorking ? Color.orange
+                                  : isRunning ? Color.green.opacity(0.35) : Color.secondary.opacity(0.25),
+                                  lineWidth: isWorking ? 4 : 3)
                 if isWorking {
                     PulsingRing(diameter: Self.diameter)
                 }
@@ -281,11 +285,11 @@ private struct PulsingRing: View {
 
     var body: some View {
         Circle()
-            .stroke(Color.orange, lineWidth: 3)
+            .stroke(Color.orange, lineWidth: 5)
             .phaseAnimator([false, true]) { ring, expanded in
                 ring
-                    .scaleEffect(expanded ? 1.12 : 1)
-                    .opacity(expanded ? 0 : 0.9)
+                    .scaleEffect(expanded ? 1.16 : 1)
+                    .opacity(expanded ? 0 : 1)
             } animation: { expanded in
                 expanded ? .easeOut(duration: 1.1) : .linear(duration: 0.01)
             }

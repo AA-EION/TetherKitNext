@@ -120,11 +120,14 @@ enum UISnapshotRenderer {
         window.contentViewController = hosting
         window.setContentSize(scene.size)
         window.setFrameOrigin(NSPoint(x: 120, y: 120))
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate()
+        activate(window)
 
         // Layout, first data, and entrance animations.
         try? await Task.sleep(for: .milliseconds(1800))
+        // A launched-from-shell process is not always frontmost: make sure the
+        // window is key, or it is captured with inactive (grey) chrome and tints.
+        activate(window)
+        try? await Task.sleep(for: .milliseconds(400))
 
         var method = "screencapture"
         if !screencapture(windowNumber: window.windowNumber, to: url) {
@@ -133,6 +136,14 @@ enum UISnapshotRenderer {
         window.orderOut(nil)
         window.close()
         return method
+    }
+
+    private static func activate(_ window: NSWindow) {
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+        window.makeMain()
+        window.orderFrontRegardless()
     }
 
     private static func screencapture(windowNumber: Int, to url: URL) -> Bool {
