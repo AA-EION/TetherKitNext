@@ -1,5 +1,7 @@
-# CodeQL: static security analysis of the C++ driver/C ABI, the Swift app and
-# root daemon, and these GitHub Actions workflows. Results appear under
+# CodeQL (advanced setup): static security analysis of the C++ driver/C ABI,
+# the Swift app and root daemon, the Python build scripts, and these GitHub
+# Actions workflows. Replaces GitHub's generated template, which used
+# unpinned actions and an autobuild that cannot build this project. Results appear under
 # Security › Code scanning.
 #
 # Toolchain: macOS 26 + Xcode 26 on purpose. CodeQL cannot trace builds on
@@ -46,6 +48,9 @@ jobs:
             runner: macos-26
             build-mode: manual
           - language: actions
+            runner: ubuntu-latest
+            build-mode: none
+          - language: python  # build scripts (icon, DMG background)
             runner: ubuntu-latest
             build-mode: none
     steps:
