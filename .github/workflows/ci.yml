@@ -17,13 +17,6 @@
 #                                         check when the DMG scripts change)
 #   Nothing is merged or released without the full set. `CI result` is the single check to require
 #   in branch protection: it always reports.
-#
-# Self-hosted runner (AGENTS.md section 12), opt-in with the repository variable
-# MACOS_SELF_HOSTED=true, for trusted events only (pushes, tags, schedules, manual runs and pull
-# requests from branches of this repository; never pull requests from forks):
-#   runner label tkn-xcode26  (has /Applications/Xcode_26.x.app): the universal app + DMG job
-#   runner label tkn-macos27  (macOS 27 host with Xcode_27.x.app): the xcode-27 jobs
-# Jobs that test macOS 15 or 26 themselves stay on GitHub's runners.
 
 name: CI
 
@@ -137,7 +130,7 @@ jobs:
     name: C++ + feth ABI · ${{ matrix.os }}
     needs: plan
     if: needs.plan.outputs.code == 'true'
-    runs-on: ${{ matrix.os == 'xcode-27' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.MACOS_SELF_HOSTED == 'true' && fromJSON('["self-hosted","tkn-macos27"]') || matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -211,7 +204,7 @@ jobs:
     name: Universal app + DMG
     needs: plan
     if: needs.plan.outputs.code == 'true'
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.MACOS_SELF_HOSTED == 'true' && fromJSON('["self-hosted","tkn-xcode26"]') || 'macos-26' }}
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -380,7 +373,7 @@ jobs:
     name: GUI · macOS 27 (Xcode 27)
     needs: plan
     if: needs.plan.outputs.full == 'true' && needs.plan.outputs.code == 'true'
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.MACOS_SELF_HOSTED == 'true' && fromJSON('["self-hosted","tkn-macos27"]') || 'xcode-27' }}
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
