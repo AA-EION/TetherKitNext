@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import TetherKitNextIPC
+import TetherKitNextUIModel
 
 /// TetherKitNext's GUI entry point.
 ///
@@ -37,6 +38,7 @@ struct TetherKitNextApplication: App {
             CommandGroup(after: .newItem) { CloseWindowMenuItem(model: appDelegate.model) }
             CommandGroup(replacing: .appInfo) { AboutMenuItem(model: appDelegate.model) }
             CommandGroup(after: .appInfo) { AppMenuItems(model: appDelegate.model) }
+            CommandGroup(before: .toolbar) { LayoutMenuItem(model: appDelegate.model) }
         }
     }
 }
@@ -186,6 +188,23 @@ struct LanguagePicker: View {
             Text(L(.languageJapanese)).tag(LanguagePreference.japanese)
             Text(L(.languageGerman)).tag(LanguagePreference.german)
             Text(L(.languageKorean)).tag(LanguagePreference.korean)
+        }
+    }
+}
+
+/// View ▸ Use Simple View / Use Detailed View (⇧⌘L). Hidden until a layout
+/// has been chosen (setup assistant and chooser come first).
+private struct LayoutMenuItem: View {
+    var model: AppModel
+
+    var body: some View {
+        let _ = model.languageRevision
+        if let style = model.interfaceStyle, model.helperAvailability.isAvailable {
+            Button(L(style == .simple ? .menuUseFullView : .menuUseSimpleView)) {
+                model.setInterfaceStyle(style == .simple ? .full : .simple)
+                MainWindowController.shared?.present()
+            }
+            .keyboardShortcut("l", modifiers: [.command, .shift])
         }
     }
 }

@@ -22,13 +22,27 @@ struct ContentView: View {
 
     var body: some View {
         Group {
-            if model.helperAvailability.isAvailable {
-                mainSplit
-            } else {
+            // Setup assistant first; the layout is chosen only once the app works.
+            if !model.helperAvailability.isAvailable {
                 OnboardingView(model: model)
+            } else if let style = model.interfaceStyle {
+                switch style {
+                case .simple:
+                    SimpleView(model: model, requestHelperUpdate: requestHelperUpdate)
+                case .full:
+                    mainSplit
+                        .sheet(isPresented: Binding(
+                            get: { model.interfaceStyleAnnouncementPending },
+                            set: { if !$0 { model.dismissInterfaceStyleAnnouncement() } })) {
+                            LayoutAnnouncementSheet(model: model)
+                        }
+                }
+            } else {
+                LayoutChooserView(model: model)
             }
         }
         .animation(.smooth(duration: 0.25), value: model.helperAvailability)
+        .animation(.smooth(duration: 0.25), value: model.interfaceStyle)
         .onChange(of: advancedToolsEnabled) { _, enabled in
             // Forget an advanced page once the section is hidden, so turning it back on later
             // does not jump straight to it.

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import TetherKitNextIPC
+import TetherKitNextUIModel
 
 /// Owns the main window as a plain AppKit `NSWindow`.
 ///
@@ -86,6 +87,51 @@ final class MainWindowController: NSObject, NSWindowDelegate {
 
     var isVisible: Bool { window.isVisible || window.isMiniaturized }
 
+    // MARK: Layout
+
+    /// Whether the window is currently sized for the simple layout.
+    private var isCompact = false
+    private static let fullFrameKey = "MainWindowFullFrame"
+
+    /// Resizes the window for a layout: the simple view is a small, fixed
+    /// window; the detailed view gets back its last frame (remembered across
+    /// launches) or the default size. The top-left corner stays put.
+    func applyLayout(compact: Bool, animate: Bool) {
+        guard compact != isCompact else { return }
+        isCompact = compact
+        if compact {
+            UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: Self.fullFrameKey)
+            window.styleMask.remove(.resizable)
+            window.contentMinSize = SimpleView.windowSize
+            let size = window.frameRect(forContentRect: NSRect(origin: .zero,
+                                                               size: SimpleView.windowSize)).size
+            var frame = window.frame
+            frame.origin.y += frame.height - size.height
+            frame.size = size
+            window.setFrame(frame, display: true, animate: animate)
+        } else {
+            window.styleMask.insert(.resizable)
+            window.contentMinSize = NSSize(width: Design.Window.minWidth,
+                                           height: Design.Window.minHeight)
+            var frame = UserDefaults.standard.string(forKey: Self.fullFrameKey)
+                .map(NSRectFromString) ?? .zero
+            if frame.width < Design.Window.minWidth || frame.height < Design.Window.minHeight {
+                let size = window.frameRect(forContentRect: NSRect(
+                    x: 0, y: 0, width: Design.Window.defaultWidth,
+                    height: Design.Window.defaultHeight)).size
+                frame = NSRect(x: window.frame.minX, y: window.frame.maxY - size.height,
+                               width: size.width, height: size.height)
+            }
+            // Keep it on a screen (the saved frame may be from another display setup).
+            if let visible = (window.screen ?? NSScreen.main)?.visibleFrame,
+               !visible.intersects(frame) {
+                frame.origin = NSPoint(x: visible.midX - frame.width / 2,
+                                       y: visible.midY - frame.height / 2)
+            }
+            window.setFrame(frame, display: true, animate: animate)
+        }
+    }
+
     /// Shows the window and brings the app forward. Idempotent: safe from
     /// launch, the menu bar panel, and Dock / Finder reopen alike.
     func present() {
@@ -134,8 +180,16 @@ private struct MainWindowRoot: View {
     var model: AppModel
 
     var body: some View {
+        let compact = model.interfaceStyle == .simple && model.helperAvailability.isAvailable
         ContentView(model: model)
-            .frame(minWidth: Design.Window.minWidth, minHeight: Design.Window.minHeight)
+            .frame(minWidth: compact ? SimpleView.windowSize.width : Design.Window.minWidth,
+                   minHeight: compact ? SimpleView.windowSize.height : Design.Window.minHeight)
+            .onAppear {
+                MainWindowController.shared?.applyLayout(compact: compact, animate: false)
+            }
+            .onChange(of: compact) { _, compact in
+                MainWindowController.shared?.applyLayout(compact: compact, animate: true)
+            }
             // Rebuild on a language switch (SwiftUI cannot see the global
             // string table change; docs/GUI-ARCHITECTURE.md).
             .id(model.languageRevision)

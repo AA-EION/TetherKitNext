@@ -271,6 +271,10 @@ final class AppModel {
 
     func start() {
         guard pollingTask == nil else { return }
+        // First: whether this install existed before layouts must be measured before
+        // anything below writes a preference (language, window frame, updater state).
+        decideInterfaceStyle()
+        networkWatcher.start()
         restoreLanguagePreference()
         restoreNetworkConfiguration()
         pollingTask = Task { [weak self] in
@@ -398,6 +402,7 @@ final class AppModel {
         }
 
         restartHelperAfterUpdateIfNeeded()
+        evaluateAutoConnect()
     }
 
     /// After Sparkle replaced the app, the daemon still runs the old binary
@@ -679,6 +684,73 @@ final class AppModel {
                 autoConfigureNote = error.localizedDescription
             }
             networkState = (try? await client.queryNetwork(interface: interface)) ?? .empty
+        }
+    }
+
+    // MARK: - Layout
+
+    /// The main window's layout; nil until a new user has chosen (the chooser
+    /// appears right after the setup assistant).
+    private(set) var interfaceStyle: InterfaceStyle?
+    /// The one-time "new: simple view" announcement for updated installs.
+    private(set) var interfaceStyleAnnouncementPending = false
+    @ObservationIgnored private let interfaceStylePreference = InterfaceStylePreference()
+
+    private func decideInterfaceStyle() {
+        let hadPreferences = Bundle.main.bundleIdentifier
+            .flatMap { UserDefaults.standard.persistentDomain(forName: $0) }
+            .map { !$0.isEmpty } ?? false
+        interfaceStylePreference.migrateIfNeeded(hadPreferencesBefore: hadPreferences)
+        interfaceStyle = interfaceStylePreference.style
+        interfaceStyleAnnouncementPending = interfaceStylePreference.announcementPending
+    }
+
+    func setInterfaceStyle(_ style: InterfaceStyle) {
+        interfaceStylePreference.style = style
+        interfaceStyle = style
+        dismissInterfaceStyleAnnouncement()
+    }
+
+    func dismissInterfaceStyleAnnouncement() {
+        interfaceStylePreference.announcementPending = false
+        interfaceStyleAnnouncementPending = false
+    }
+
+    // MARK: - Auto-connect
+
+    static let autoConnectKey = "autoConnectEnabled"
+
+    /// "Connect automatically when a device is plugged in". Off by default; the
+    /// rules (never with Wi-Fi/Ethernet, once per plug-in) are in AutoConnectPolicy.
+    var autoConnectEnabled = UserDefaults.standard.bool(forKey: AppModel.autoConnectKey) {
+        didSet { UserDefaults.standard.set(autoConnectEnabled, forKey: Self.autoConnectKey) }
+    }
+    /// A device is plugged in but auto-connect holds back because the Mac is online.
+    private(set) var autoConnectWaiting = false
+    @ObservationIgnored private var autoConnectPolicy = AutoConnectPolicy()
+    @ObservationIgnored private let networkWatcher = NetworkPathWatcher()
+
+    /// Runs after every poll.
+    private func evaluateAutoConnect() {
+        let state = status.runState
+        let idle = helperAvailability.isAvailable && !isBusy && !isRestartingHelper
+            && (state == .idle || state == .stopped || state == .failed)
+        let decision = autoConnectPolicy.evaluate(.init(
+            enabled: autoConnectEnabled,
+            deviceIDs: devices.map(\.id),
+            preferredDeviceID: selectedDeviceID,
+            idle: idle,
+            hasOtherNetwork: networkWatcher.hasOtherNetwork,
+            now: ProcessInfo.processInfo.systemUptime))
+        // A session (started by hand or automatically) uses up the arrival: after
+        // the user disconnects, the device stays disconnected until re-plugged.
+        if state == .running || state.isTransitional {
+            autoConnectPolicy.markAllHandled()
+        }
+        autoConnectWaiting = decision == .waitingForOtherNetwork
+        if case .connect(let deviceID) = decision {
+            selectedDeviceID = deviceID
+            Task { await startSession() }
         }
     }
 

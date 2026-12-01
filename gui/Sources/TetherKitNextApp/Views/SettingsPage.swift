@@ -3,6 +3,7 @@ import ServiceManagement
 import SwiftUI
 import TetherKitNextCore
 import TetherKitNextIPC
+import TetherKitNextUIModel
 
 /// Preference keys shared between views.
 enum PreferenceKey {
@@ -37,6 +38,7 @@ struct SettingsPage: View {
     var body: some View {
         Form {
             backgroundSection
+            layoutSection
             commandLineSection
             generalSection
             updatesSection
@@ -131,9 +133,21 @@ struct SettingsPage: View {
 
     // MARK: General
 
+    private var layoutSection: some View {
+        Section(L(.settingsLayoutSection)) {
+            LayoutChoiceCards(selection: model.interfaceStyle,
+                              onSelect: { model.setInterfaceStyle($0) }, compact: true)
+                .frame(maxWidth: 420)
+        }
+    }
+
     private var generalSection: some View {
         Section(L(.settingsGeneralSection)) {
             LanguagePicker(model: model)
+            Toggle(isOn: $model.autoConnectEnabled) {
+                Text(L(.autoConnectToggle))
+                Text(L(.autoConnectHelp))
+            }
             Toggle(isOn: $autoConfigureNetwork) {
                 Text(L(.autoConfigureNetwork))
                 Text(L(.autoConfigureNetworkHelp))

@@ -136,9 +136,27 @@ You can also delete it yourself (select it, then **⋯ › Delete Service**).
 3. In TetherKitNext, click **Connect**.
 
 TetherKitNext sets up the connection and gets an address automatically (DHCP), so internet works
-right away. The window shows connection status, live speed and your IP address.
+right away.
 
-The sidebar has five pages:
+### Two layouts: Simple and Detailed
+
+After the first-time setup, you choose how the window looks (you can change it any time in
+Settings, with the gear in the simple view, or with **View › Use Simple/Detailed View**, ⇧⌘L):
+
+- **Simple** (preselected for new installs): one round button to connect, the device and its
+  status at a glance, live speed, and a gear for the few settings you need. If you have several
+  devices, the device name becomes a menu to pick one. Devices that need an address get a
+  one-click fix right there.
+- **Detailed**: everything, organized in a sidebar (below). Installs updated from an earlier
+  version keep this layout, and are shown the simple one once.
+
+**Connect automatically** (off by default; Settings or the gear): connects when you plug in a
+device, **but only if your Mac has no Wi-Fi or Ethernet connection**, so plugging in your phone
+to charge never takes over a Mac that's already online. If Wi-Fi drops while the phone is plugged
+in, it connects after the Mac has been offline for about 10 seconds. It tries once per plug-in:
+after you disconnect, it stays disconnected until you plug the device in again.
+
+The detailed layout's sidebar has five pages:
 
 | Page | What's there |
 |---|---|
