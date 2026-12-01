@@ -86,11 +86,13 @@ struct LogCard: View {
             .frame(minHeight: 90, idealHeight: 90, maxHeight: .infinity)
             .background(.quaternary.opacity(0.35),
                         in: RoundedRectangle(cornerRadius: Design.Radius.control))
+            // Without the clip, rows scrolled past the edge draw over the rounded corners.
+            .clipShape(RoundedRectangle(cornerRadius: Design.Radius.control))
+            // No animation: at several lines a second, each new animated scroll interrupts
+            // the previous one and the view jitters.
             .onChange(of: model.filteredLogs.last?.id) { _, newValue in
                 guard autoScroll, let newValue else { return }
-                withAnimation(.easeOut(duration: 0.15)) {
-                    proxy.scrollTo(newValue, anchor: .bottom)
-                }
+                proxy.scrollTo(newValue, anchor: .bottom)
             }
         }
     }

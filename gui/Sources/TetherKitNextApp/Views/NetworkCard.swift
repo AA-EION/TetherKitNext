@@ -15,7 +15,8 @@ import TetherKitNextIPC
 struct NetworkCard: View {
     @Bindable var model: AppModel
 
-    /// Disable the whole block when the NIC has not been created yet -- there is no NIC to configure, and letting the user fill in and then report an error is the worst order.
+    /// Before a session there is no interface to apply to, but the settings stay editable: they are
+    /// saved as they change and applied automatically on connect, so only Apply/Clear wait for it.
     private var interfaceReady: Bool { !model.status.systemInterface.isEmpty }
 
     private var canAddDNS: Bool {
@@ -49,17 +50,6 @@ struct NetworkCard: View {
                     Divider()
                     EffectiveStateView(state: model.networkState,
                                        interface: model.status.systemInterface)
-                }
-            }
-            .disabled(!interfaceReady)
-            .opacity(interfaceReady ? 1 : 0.55)
-            .overlay(alignment: .center) {
-                if !interfaceReady {
-                    Text(L(.connectBeforeConfiguring))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .padding(Design.Spacing.small)
-                        .background(.regularMaterial, in: Capsule())
                 }
             }
         }
@@ -222,13 +212,20 @@ struct NetworkCard: View {
                 .frame(minWidth: 56)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(model.isBusy)
+            .disabled(model.isBusy || !interfaceReady)
 
             Button(L(.clearConfiguration)) {
                 Task { await model.clearNetworkConfiguration() }
             }
-            .disabled(model.isBusy || !model.networkState.hasAddress)
+            .disabled(model.isBusy || !interfaceReady || !model.networkState.hasAddress)
             .help(L(.clearConfigurationTooltip))
+
+            if !interfaceReady, model.networkConfiguration.mode != .none {
+                Text(L(.connectBeforeConfiguring))
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             Spacer()
         }

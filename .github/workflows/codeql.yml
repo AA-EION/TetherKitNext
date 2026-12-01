@@ -68,10 +68,13 @@ jobs:
 
       # The Swift package links libtetherkitnext, so build the C++ side first,
       # outside the trace (the c-cpp job analyzes it).
+      # Universal: under CodeQL's tracer the Swift package also builds an x86_64
+      # slice, which an arm64-only libtetherkitnext cannot link.
       - name: Build the C++ library for the Swift package (not analyzed)
         if: matrix.language == 'swift'
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
             -DLibUSB_ROOT="$PWD/build/libusb-universal" \
             -DTETHERKITNEXT_BUILD_TESTS=OFF -DTETHERKITNEXT_BUILD_BENCHMARKS=OFF
           cmake --build build -j"$(sysctl -n hw.ncpu)"

@@ -110,6 +110,9 @@ final class AppModel {
     private(set) var environment: EnvironmentReport?
     private(set) var devices: [DeviceDescriptor] = []
     private(set) var status: SessionStatus = .idle
+    /// Why the last session failed, kept after the daemon reports `.idle` again
+    /// (see `SessionFailure`). Cleared by `dismissFailure()` or a new session.
+    private(set) var lastFailure: SessionFailure?
     private(set) var networkState: NetworkState = .empty
     private(set) var throughput: ThroughputSample = .zero
     private(set) var throughputHistory: [ThroughputSample] = []
@@ -399,6 +402,12 @@ final class AppModel {
             status = fresh
         }
 
+        if fresh.runState == .failed, !fresh.fatalMessage.isEmpty {
+            lastFailure = SessionFailure(message: fresh.fatalMessage)
+        } else if fresh.runState == .running {
+            lastFailure = nil
+        }
+
         // Record/clear the connection moment, used to display the connected duration.
         if fresh.runState == .running, sessionStartedAt == nil {
             sessionStartedAt = Date()
@@ -558,6 +567,8 @@ final class AppModel {
         isBusy = true
         defer { isBusy = false }
 
+        lastFailure = nil
+
         // Enumerate again first: turning USB tethering on makes Android re-enumerate with a new
         // bus address, and the list may be up to one refresh period old.
         await refreshDevices()
@@ -606,7 +617,12 @@ final class AppModel {
         var interface = ""
         for _ in 0..<60 {
             guard let fresh = try? await client.sessionStatus() else { return }
-            if fresh.runState == .failed || fresh.runState == .stopped { return }
+            if fresh.runState == .failed || fresh.runState == .stopped {
+                // The daemon reports a failure once and then drops the session,
+                // so this read may be the only one that carries the reason.
+                apply(status: fresh)
+                return
+            }
             if fresh.runState == .running, !fresh.systemInterface.isEmpty {
                 interface = fresh.systemInterface
                 break
@@ -636,6 +652,12 @@ final class AppModel {
             }
             networkState = (try? await client.queryNetwork(interface: interface)) ?? .empty
         }
+    }
+
+    /// Hides the last failure. Local only: the daemon already dropped the dead
+    /// session, so there is nothing to stop and no authorization to ask for.
+    func dismissFailure() {
+        lastFailure = nil
     }
 
     /// Stops the session.

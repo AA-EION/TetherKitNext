@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import TetherKitNextIPC
+import TetherKitNextUIModel
 
 /// The resident label in the menu bar: status icon + real-time rate.
 ///
@@ -42,18 +43,21 @@ struct MenuBarPanel: View {
         VStack(alignment: .leading, spacing: Design.Spacing.small) {
             header
 
-            switch status.runState {
-            case .running:
+            if status.runState == .running {
                 runningDetails
-            case .failed:
-                if !status.fatalMessage.isEmpty {
-                    Text(status.fatalMessage)
+            } else if let failure = model.lastFailure, !status.runState.isTransitional {
+                HStack(alignment: .top) {
+                    Text(failure.cause.headline)
                         .font(.caption)
                         .foregroundStyle(.red)
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
+                        .help(failure.message)
+                    Spacer(minLength: 0)
+                    Button(L(.dismiss)) { model.dismissFailure() }
+                        .controlSize(.small)
                 }
-            default:
+            } else {
                 idleHint
             }
 
