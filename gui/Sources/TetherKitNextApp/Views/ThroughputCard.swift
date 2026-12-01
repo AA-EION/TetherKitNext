@@ -10,16 +10,22 @@ struct ThroughputCard: View {
     @Bindable var model: AppModel
 
     private var hasData: Bool { !model.throughputHistory.isEmpty }
+    /// Zero rates and totals before a session are noise: only the placeholder is shown.
+    private var isRunning: Bool { model.status.runState == .running }
 
     var body: some View {
         Card(title: L(.throughputSectionTitle), systemImage: "chart.line.uptrend.xyaxis", accessory: AnyView(liveBadge)) {
             VStack(alignment: .leading, spacing: Design.Spacing.medium) {
-                rateRow
-                chart
-                Divider()
-                counterRow
-                if hasDrops {
-                    dropHint
+                if isRunning {
+                    rateRow
+                    chart
+                    Divider()
+                    counterRow
+                    if hasDrops {
+                        dropHint
+                    }
+                } else {
+                    placeholder
                 }
             }
         }
@@ -33,7 +39,7 @@ struct ThroughputCard: View {
     }
 
     // The four rate cells are arranged 2x2 rather than in one row: this card now lives in a half column, and four cells in a row would squeeze
-    // descriptions like "Download (device -> this machine)" into truncation.
+    // descriptions like "Download (device → this machine)" into truncation.
     private var rateRow: some View {
         Grid(alignment: .leading,
              horizontalSpacing: Design.Spacing.medium,
@@ -102,14 +108,18 @@ struct ThroughputCard: View {
             .animation(nil, value: model.throughputHistory)
             .frame(height: 120)
         } else {
-            RoundedRectangle(cornerRadius: Design.Radius.control)
-                .fill(.quaternary.opacity(0.35))
-                .frame(height: 120)
-                .overlay(
-                    Text(L(model.status.runState == .running ? .throughputCollecting : .throughputPlaceholder))
-                        .font(.callout)
-                        .foregroundStyle(.secondary))
+            placeholder
         }
+    }
+
+    private var placeholder: some View {
+        RoundedRectangle(cornerRadius: Design.Radius.control)
+            .fill(.quaternary.opacity(0.35))
+            .frame(height: 120)
+            .overlay(
+                Text(L(isRunning ? .throughputCollecting : .throughputPlaceholder))
+                    .font(.callout)
+                    .foregroundStyle(.secondary))
     }
 
     private var counterRow: some View {

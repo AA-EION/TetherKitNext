@@ -171,6 +171,10 @@ final class AppModel {
 
     /// Waiting for some privileged operation to complete -- the UI uses it to disable buttons and show progress.
     private(set) var isBusy: Bool = false
+    /// A start request is in flight (authorization, enumeration, the daemon call)
+    /// before the session itself reports `.starting`. Distinct from `isBusy`,
+    /// which other actions (restarting the background component) set too.
+    private(set) var isStartingSession = false
     /// An error that needs to be popped up to the user.
     var alertMessage: String? {
         didSet {
@@ -598,7 +602,11 @@ final class AppModel {
     func startSession() async {
         guard !isBusy else { return }
         isBusy = true
-        defer { isBusy = false }
+        isStartingSession = true
+        defer {
+            isBusy = false
+            isStartingSession = false
+        }
 
         lastFailure = nil
 

@@ -53,6 +53,17 @@ enum Design {
         }
     }
 
+    /// The fill of the connected power button. White text on it must stay at
+    /// least 4.5:1 (WCAG AA): system green is only ~2.2:1. The light end is
+    /// #1D8639 (4.6:1 with white), the dark end #17702F.
+    static let connectedGreen = Color(red: 23 / 255, green: 112 / 255, blue: 47 / 255)
+    static let connectedGreenLight = Color(red: 29 / 255, green: 134 / 255, blue: 57 / 255)
+
+    static var connectedGradient: LinearGradient {
+        LinearGradient(colors: [connectedGreenLight, connectedGreen],
+                       startPoint: .top, endPoint: .bottom)
+    }
+
     static func statusLabel(for status: SessionStatus) -> String {
         switch status.runState {
         case .idle: return L(.statusDisconnected)
@@ -285,7 +296,7 @@ struct StatusBadge: View {
 
 /// The formatting of all numeric values on the UI goes through here, avoiding the same quantity being displayed looking different in different panels.
 enum Format {
-    /// Rate. Automatically picks the unit among bit/s, Kbps, Mbps, Gbps.
+    /// Rate. Automatically picks the unit among bps, kbps, Mbps, Gbps (SI prefixes: lowercase k).
     ///
     /// Bits rather than bytes: the industry convention for network throughput is bits, consistent with the figures the user sees on routers and
     /// at carriers.
@@ -293,7 +304,7 @@ enum Format {
         let units: [(threshold: Double, suffix: String, divisor: Double)] = [
             (1_000_000_000, "Gbps", 1_000_000_000),
             (1_000_000, "Mbps", 1_000_000),
-            (1_000, "Kbps", 1_000),
+            (1_000, "kbps", 1_000),
         ]
         for unit in units where bitsPerSecond >= unit.threshold {
             return String(format: "%.1f %@", bitsPerSecond / unit.divisor, unit.suffix)

@@ -102,6 +102,11 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         if compact {
             UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: Self.fullFrameKey)
             window.styleMask.remove(.resizable)
+            // A bare window: no title text or separator, the content runs
+            // up under the traffic lights (SimpleView keeps clear of them).
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.titlebarSeparatorStyle = .none
             window.contentMinSize = SimpleView.windowSize
             let size = window.frameRect(forContentRect: NSRect(origin: .zero,
                                                                size: SimpleView.windowSize)).size
@@ -111,6 +116,9 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             window.setFrame(frame, display: true, animate: animate)
         } else {
             window.styleMask.insert(.resizable)
+            window.titlebarAppearsTransparent = false
+            window.titleVisibility = .visible
+            window.titlebarSeparatorStyle = .automatic
             window.contentMinSize = NSSize(width: Design.Window.minWidth,
                                            height: Design.Window.minHeight)
             var frame = UserDefaults.standard.string(forKey: Self.fullFrameKey)

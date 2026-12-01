@@ -87,7 +87,7 @@ struct DeviceCard: View {
             // the half sentence "(this machine's limit N)" lands in another position in the English sentence and cannot be concatenated.
             Text(model.environment.map { L(.mtuHelpWithLimit, Int($0.fethMaxMTU)) }
                  ?? L(.mtuHelp))
-                .font(.caption)
+                .font(.footnote)
                 .foregroundStyle(.secondary)
                 .help(L(.mtuTooltip))
 
@@ -95,7 +95,7 @@ struct DeviceCard: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(L(.adoptDeviceMAC))
                     Text(L(.adoptDeviceMACHelp))
-                        .font(.caption)
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
             }

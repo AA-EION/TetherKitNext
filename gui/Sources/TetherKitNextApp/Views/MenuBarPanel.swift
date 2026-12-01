@@ -46,17 +46,7 @@ struct MenuBarPanel: View {
             if status.runState == .running {
                 runningDetails
             } else if let failure = model.lastFailure, !status.runState.isTransitional {
-                HStack(alignment: .top) {
-                    Text(failure.cause.headline)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                        .lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .help(failure.message)
-                    Spacer(minLength: 0)
-                    Button(L(.dismiss)) { model.dismissFailure() }
-                        .controlSize(.small)
-                }
+                FailureBanner(failure: failure, style: .menuBar) { model.dismissFailure() }
             } else {
                 idleHint
             }
@@ -160,11 +150,14 @@ struct MenuBarPanel: View {
                 .labelsHidden()
         } label: {
             Image(systemName: "globe")
+                .frame(minWidth: 24, minHeight: 24)
+                .contentShape(Rectangle())
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
         .help(L(.languageLabel))
+        .accessibilityLabel(L(.languageMenuTitle))
     }
 
     private func speedRow(symbol: String, caption: String, bitsPerSecond: Double,

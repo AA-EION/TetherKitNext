@@ -33,7 +33,7 @@ struct LayoutPreview: View {
                 Capsule().fill(.quaternary)
                     .frame(width: side * 0.42, height: side * 0.08)
                 ZStack {
-                    Circle().fill(Color.green.gradient)
+                    Circle().fill(Design.connectedGradient)
                     Image(systemName: "power")
                         .font(.system(size: side * 0.16, weight: .bold))
                         .foregroundStyle(.white)
@@ -211,11 +211,18 @@ struct LayoutAnnouncementSheet: View {
             Text(L(.layoutAnnouncementBody))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            LayoutChoiceCards(selection: model.interfaceStyle, onSelect: { _ in }, compact: true)
-                .allowsHitTesting(false)
+            // Choosing a card acts at once: Simple switches, Detailed keeps the
+            // current layout and closes the announcement.
+            LayoutChoiceCards(selection: model.interfaceStyle, onSelect: { style in
+                switch style {
+                case .simple: model.setInterfaceStyle(.simple)
+                case .full: model.dismissInterfaceStyleAnnouncement()
+                }
+            }, compact: true)
             HStack {
                 Spacer()
                 Button(L(.dismiss)) { model.dismissInterfaceStyleAnnouncement() }
+                    .buttonStyle(.bordered)
                     .keyboardShortcut(.cancelAction)
                 Button(L(.layoutTrySimple)) { model.setInterfaceStyle(.simple) }
                     .keyboardShortcut(.defaultAction)

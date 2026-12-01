@@ -78,7 +78,7 @@ struct NetworkCard: View {
             Label(L(.dhcpHelp), systemImage: "wand.and.stars")
                 .font(.callout)
             Text(L(.dhcpTooltip))
-                .font(.caption)
+                .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -191,7 +191,7 @@ struct NetworkCard: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(L(.setDefaultRoute))
                 Text(L(.setDefaultRouteHelp))
-                    .font(.caption)
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
             }
         }
@@ -222,8 +222,8 @@ struct NetworkCard: View {
 
             if !interfaceReady, model.networkConfiguration.mode != .none {
                 Text(L(.connectBeforeConfiguring))
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -299,15 +299,21 @@ private struct EffectiveStateView: View {
                 Grid(alignment: .leading,
                      horizontalSpacing: Design.Spacing.medium,
                      verticalSpacing: Design.Spacing.tight) {
+                    // Four columns (label, value, label, value) so the labels size to
+                    // their text ("Subnet mask" must not wrap) and the values still align.
                     GridRow {
-                        readbackCell(L(.ipAddress), state.address)
-                        readbackCell(L(.netmask), state.netmask)
+                        readbackLabel(L(.ipAddress))
+                        readbackValue(state.address)
+                        readbackLabel(L(.netmask))
+                        readbackValue(state.netmask)
                     }
                     GridRow {
-                        readbackCell(L(.router), state.router)
-                        readbackCell("DNS", state.dnsServers.isEmpty
-                                     ? L(.notEffective)
-                                     : state.dnsServers.joined(separator: L(.listSeparator)))
+                        readbackLabel(L(.router))
+                        readbackValue(state.router)
+                        readbackLabel("DNS")
+                        readbackValue(state.dnsServers.isEmpty
+                                      ? L(.notEffective)
+                                      : state.dnsServers.joined(separator: L(.listSeparator)))
                     }
                 }
             } else {
@@ -318,19 +324,21 @@ private struct EffectiveStateView: View {
         }
     }
 
-    private func readbackCell(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Design.Spacing.tight) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(width: AddressField.labelWidth, alignment: .leading)
-            Text(value.isEmpty ? "—" : value)
-                .font(.system(.caption, design: .monospaced))
-                .textSelection(.enabled)
-                .lineLimit(1)
-                .truncationMode(.middle)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .help(value)
+    private func readbackLabel(_ label: String) -> some View {
+        Text(label)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func readbackValue(_ value: String) -> some View {
+        Text(value.isEmpty ? "—" : value)
+            .font(.system(.caption, design: .monospaced))
+            .textSelection(.enabled)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .help(value)
     }
 }

@@ -20,18 +20,20 @@ struct SimpleView: View {
     let requestHelperUpdate: () -> Void
     @State private var showingSettings = false
 
-    static let windowSize = CGSize(width: 380, height: 500)
+    static let windowSize = CGSize(width: 380, height: 460)
 
     private var runState: RunState { model.status.runState }
     private var isRunning: Bool { runState == .running }
 
     var body: some View {
         VStack(spacing: Design.Spacing.large) {
-            Spacer(minLength: 28)  // the transparent title bar
+            // Equal springs center the group; the minimum keeps clear of the
+            // transparent title bar and the gear.
+            Spacer(minLength: 28)
             deviceChip
             PowerButton(model: model)
             statusBlock
-            Spacer(minLength: 0)
+            Spacer(minLength: 28)
         }
         .padding(.horizontal, Design.Spacing.large)
         .padding(.bottom, Design.Spacing.large)
@@ -70,9 +72,15 @@ struct SimpleView: View {
         }
     }
 
+    /// Same name as the "ready" chip shows (`DeviceDescriptor.displayName`).
+    /// The session's own description is only the model ("Pixel 8"), so it is
+    /// a fallback, with the vendor put back in front.
     private var connectedDeviceName: String {
-        if !model.status.deviceDescription.isEmpty { return model.status.deviceDescription }
-        return model.selectedDevice?.displayName ?? L(.simpleDeviceConnected)
+        if let name = model.selectedDevice?.displayName, !name.isEmpty { return name }
+        let combined = [model.status.vendorDescription, model.status.deviceDescription]
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        return combined.isEmpty ? L(.simpleDeviceConnected) : combined
     }
 
     private func chip(icon: String, title: String, detail: String?, tint: Color?) -> some View {
@@ -109,7 +117,8 @@ struct SimpleView: View {
             } label: {
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.callout.weight(.semibold))
-                    .padding(6)
+                    .frame(minWidth: 28, minHeight: 28)
+                    .contentShape(Rectangle())
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
@@ -125,16 +134,7 @@ struct SimpleView: View {
     private var statusBlock: some View {
         VStack(spacing: Design.Spacing.small) {
             if let failure = model.lastFailure, !isRunning, !runState.isTransitional {
-                VStack(spacing: Design.Spacing.tight) {
-                    Text(failure.cause.headline)
-                        .foregroundStyle(.red)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .help(failure.message)
-                    Button(L(.dismiss)) { model.dismissFailure() }
-                        .controlSize(.small)
-                }
-                .font(.callout)
+                FailureBanner(failure: failure, style: .centered) { model.dismissFailure() }
             } else {
                 HStack(spacing: Design.Spacing.tight) {
                     Circle()
@@ -169,11 +169,14 @@ struct SimpleView: View {
             case .waitingForAddress:
                 hint(L(.linkWaitingTitle))
             case .noAddress(_, let suggestion?):
-                Button(L(.simpleUseAddress, suggestion)) {
-                    Task { await model.useSessionOnlyAddress(suggestion) }
+                VStack(spacing: Design.Spacing.tight) {
+                    hint(L(.simpleNoAddressHint))
+                    Button(L(.simpleUseAddress, suggestion)) {
+                        Task { await model.useSessionOnlyAddress(suggestion) }
+                    }
+                    .controlSize(.small)
+                    .disabled(model.isBusy)
                 }
-                .controlSize(.small)
-                .disabled(model.isBusy)
             case .noAddress(_, nil):
                 VStack(spacing: Design.Spacing.tight) {
                     hint(L(.simpleNeedsAddress))
@@ -190,7 +193,7 @@ struct SimpleView: View {
 
     private func hint(_ text: String) -> some View {
         Text(text)
-            .font(.caption)
+            .font(.footnote)
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
@@ -206,12 +209,13 @@ struct SimpleView: View {
         Button { showingSettings = true } label: {
             Image(systemName: "gearshape")
                 .font(.title3)
-                .padding(6)
+                .frame(minWidth: 28, minHeight: 28)
                 .overlay(alignment: .topTrailing) {
                     if needsAttention {
                         Circle().fill(.red).frame(width: 8, height: 8)
                     }
                 }
+                .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
         .help(L(.paneSettings))
@@ -229,13 +233,30 @@ private struct PowerButton: View {
 
     private static let diameter: CGFloat = 150
 
+    /// "Connecting…" / "Disconnecting…" while a transition is in flight; nil
+    /// otherwise. A start request runs a moment before the session reports
+    /// `.starting` (`isStartingSession`); other busy work (restarting the
+    /// background component, applying the network setup) keeps the normal label.
+    private var workingLabel: L10nKey? {
+        switch model.status.runState {
+        case .stopping: return .powerDisconnecting
+        case .starting: return .powerConnecting
+        case .running: return nil
+        case .idle, .stopped, .failed: return model.isStartingSession ? .powerConnecting : nil
+        }
+    }
+
     var body: some View {
         let state = model.status.runState
         let isRunning = state == .running
-        let isWorking = state.isTransitional || model.isBusy
+        let working = workingLabel
+        let isWorking = working != nil
         let canStart = !model.devices.isEmpty
+        let label: L10nKey = working ?? (isRunning ? .disconnect : .connect)
 
         Button {
+            // Not `.disabled`: that dims the label, and "Connecting…" must stay readable.
+            guard !isWorking, !model.isBusy else { return }
             Task {
                 if isRunning {
                     await model.stopSession()
@@ -246,11 +267,13 @@ private struct PowerButton: View {
         } label: {
             ZStack {
                 Circle()
-                    .fill(isRunning ? AnyShapeStyle(Color.green.gradient)
-                                    : AnyShapeStyle(.quaternary))
+                    .fill(isWorking ? AnyShapeStyle(Color.orange.opacity(0.12))
+                          : isRunning ? AnyShapeStyle(Design.connectedGradient)
+                                      : AnyShapeStyle(.quaternary))
                 Circle()
                     .strokeBorder(isWorking ? Color.orange
-                                  : isRunning ? Color.green.opacity(0.35) : Color.secondary.opacity(0.25),
+                                  : isRunning ? Design.connectedGreen.opacity(0.35)
+                                              : Color.secondary.opacity(0.25),
                                   lineWidth: isWorking ? 4 : 3)
                 if isWorking {
                     PulsingRing(diameter: Self.diameter)
@@ -258,19 +281,25 @@ private struct PowerButton: View {
                 VStack(spacing: 6) {
                     Image(systemName: "power")
                         .font(.system(size: 46, weight: .semibold))
-                    Text(L(isRunning ? .disconnect : .connect))
-                        .font(.callout.weight(.medium))
+                    Text(L(label))
+                        .font(.callout.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, Design.Spacing.small)
                 }
-                .foregroundStyle(isRunning ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                .foregroundStyle(isRunning && !isWorking ? AnyShapeStyle(.white)
+                                                         : AnyShapeStyle(.primary))
             }
             .frame(width: Self.diameter, height: Self.diameter)
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .shadow(color: isRunning ? .green.opacity(0.35) : .clear, radius: 16)
+        .shadow(color: isRunning && !isWorking ? Design.connectedGreen.opacity(0.35) : .clear,
+                radius: 16)
         .opacity(!isRunning && !canStart ? 0.45 : 1)
-        .disabled(isWorking || (!isRunning && !canStart))
+        .disabled(!isRunning && !canStart)
         .animation(.smooth(duration: 0.3), value: isRunning)
+        .animation(.smooth(duration: 0.3), value: isWorking)
         .keyboardShortcut(.return, modifiers: .command)
         .help(!isRunning && !canStart ? L(.connectDisabledHint) : "")
         .accessibilityLabel(L(.powerButtonLabel))
@@ -304,20 +333,36 @@ struct SimpleSettingsSheet: View {
     let requestHelperUpdate: () -> Void
     @Environment(\.dismiss) private var dismiss
 
+    /// Switching to the detailed layout also closes the sheet (the window is
+    /// about to change size).
+    private var layoutBinding: Binding<InterfaceStyle> {
+        Binding(
+            get: { model.interfaceStyle ?? .simple },
+            set: { style in
+                guard style != model.interfaceStyle else { return }
+                if style == .full { dismiss() }
+                model.setInterfaceStyle(style)
+            })
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             Form {
                 Section(L(.settingsLayoutSection)) {
-                    LayoutChoiceCards(selection: model.interfaceStyle, onSelect: { style in
-                        dismiss()
-                        model.setInterfaceStyle(style)
-                    }, compact: true)
+                    Picker(L(.settingsLayoutSection), selection: layoutBinding) {
+                        ForEach(InterfaceStyle.allCases, id: \.self) { style in
+                            Text(style.displayName).tag(style)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
                 }
                 Section(L(.settingsGeneralSection)) {
                     Toggle(isOn: $model.autoConnectEnabled) {
                         Text(L(.autoConnectToggle))
                         Text(L(.autoConnectHelp))
                     }
+                    .help(L(.autoConnectHelpDetail))
                     LanguagePicker(model: model)
                 }
                 if let mismatch = model.helperVersionMismatch {

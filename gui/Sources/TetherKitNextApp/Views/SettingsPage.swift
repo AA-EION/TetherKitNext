@@ -75,8 +75,15 @@ struct SettingsPage: View {
                     .disabled(model.isBusy)
                     .help(L(.updateHelperDetail))
                 Spacer()
+            }
+
+            // Its own row, away from the routine restart: this one removes the
+            // component (and stops a running session).
+            HStack {
+                Spacer()
                 Button(L(.uninstallHelperMenuItem), role: .destructive,
                        action: requestHelperUninstall)
+                    .foregroundStyle(.red)
                     .disabled(model.isBusy)
             }
         }
@@ -148,6 +155,7 @@ struct SettingsPage: View {
                 Text(L(.autoConnectToggle))
                 Text(L(.autoConnectHelp))
             }
+            .help(L(.autoConnectHelpDetail))
             Toggle(isOn: $autoConfigureNetwork) {
                 Text(L(.autoConfigureNetwork))
                 Text(L(.autoConfigureNetworkHelp))

@@ -13,8 +13,9 @@ struct StatusHeroCard: View {
 
     var body: some View {
         // The hero is status chrome, not content: it floats on Liquid Glass
-        // tinted with the connection state. Connect/Disconnect lives in the
-        // toolbar (ConnectButton) so it is reachable from every page.
+        // tinted with the connection state. Connect/Disconnect is here as the
+        // obvious primary action and also in the toolbar (ConnectButton) so it
+        // stays reachable from every page.
         HStack(alignment: .center, spacing: Design.Spacing.large) {
             StatusRing(status: model.status, accent: accent)
 
@@ -24,6 +25,9 @@ struct StatusHeroCard: View {
                 addressLine
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            ConnectButton(model: model, hasKeyboardShortcut: false)
+                .controlSize(.large)
         }
         .padding(Design.Spacing.large)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -49,7 +53,7 @@ struct StatusHeroCard: View {
     @ViewBuilder
     private var subline: some View {
         if let failure = model.lastFailure, model.status.runState != .running, !model.status.runState.isTransitional {
-            failureView(failure)
+            FailureBanner(failure: failure, style: .leading) { model.dismissFailure() }
         } else if !model.status.deviceDescription.isEmpty {
             Text(deviceSummary)
                 .font(.callout)
@@ -63,39 +67,6 @@ struct StatusHeroCard: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    /// A headline that says what to do, the raw message underneath (selectable,
-    /// for bug reports), and a Dismiss button.
-    private func failureView(_ failure: SessionFailure) -> some View {
-        HStack(alignment: .top, spacing: Design.Spacing.small) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(failure.cause.headline)
-                    .font(.callout)
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
-                if failure.cause != .other {
-                    DisclosureGroup(L(.sessionFailureDetails)) {
-                        Text(failure.message)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
-                    }
-                    .font(.caption)
-                } else {
-                    Text(failure.message)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                }
-            }
-            Spacer(minLength: 0)
-            Button(L(.dismiss)) { model.dismissFailure() }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
         }
     }
 
@@ -194,19 +165,6 @@ private struct StatusRing: View {
         }
         withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
             breathing = isActive
-        }
-    }
-}
-
-extension SessionFailureCause {
-    /// What the user should do next, in a sentence.
-    var headline: String {
-        switch self {
-        case .disconnected: return L(.sessionFailureDisconnected)
-        case .accessDenied: return L(.sessionFailureAccessDenied)
-        case .busy: return L(.sessionFailureBusy)
-        case .timedOut: return L(.sessionFailureTimedOut)
-        case .other: return L(.sessionFailedTitle)
         }
     }
 }

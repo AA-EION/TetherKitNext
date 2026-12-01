@@ -223,6 +223,9 @@ struct Page<Content: View>: View {
 /// Connect / Disconnect — the one primary action, always in the toolbar.
 struct ConnectButton: View {
     @Bindable var model: AppModel
+    /// ⌘↩ belongs to one instance per window: the toolbar's. The copy in the
+    /// status card passes false so the shortcut is not registered twice.
+    var hasKeyboardShortcut = true
 
     var body: some View {
         let isRunning = model.status.runState == .running
@@ -251,7 +254,7 @@ struct ConnectButton: View {
         .tint(isRunning ? .red : .accentColor)
         .disabled(model.isBusy || isTransitional || (!isRunning && model.devices.isEmpty))
         .help(model.devices.isEmpty && !isRunning ? L(.connectDisabledHint) : "")
-        .keyboardShortcut(.return, modifiers: .command)
+        .keyboardShortcut(hasKeyboardShortcut ? KeyboardShortcut(.return, modifiers: .command) : nil)
     }
 }
 
