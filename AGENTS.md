@@ -32,7 +32,7 @@ Verified on: macOS 26.5.1 (Darwin 25.5.0), Apple Silicon `arm64`, Apple Clang 21
 | CPU | 10 logical cores, including **4 Performance cores** (`hw.perflevel0.logicalcpu = 4`). Data-path threads request P-cores via QoS | `sysctl hw.ncpu hw.perflevel0.logicalcpu` |
 | `-mcpu=apple-m1` / `-mcpu=native` | Supported, but **off by default** (see trade-offs in `cmake/Optimizations.cmake`) | Compile test |
 | `ninja` | **Not assumed installed**; use default Unix Makefiles generator | `which ninja` |
-| CMake | 4.3.3+ | `cmake --version` |
+| CMake | 4.3.3 on the dev machine; minimum 3.24 (`cmake_minimum_required` in `CMakeLists.txt`) | `cmake --version` |
 
 ### 2.2 `libusb`
 
@@ -251,21 +251,14 @@ Legend: `✅ Completed` `🚧 In Progress` `⬜ Not Started`
 | 43 | `feat(gui): Touch ID confirmation for privileged actions (1.1.0)` | ✅ | `LAContext` + Team ID XPC pinning + `admin` group check; XPC rev 5 |
 | 44 | `fix(gui): make background component restart reliable on first click (1.1.1)` | ✅ | `HelperInstaller.reregister()` waits for `launchd` state transition and retries |
 | 45 | `feat(gui): add Spanish/Japanese/German/Korean i18n, donations, licenses sheet, and graceful disconnect (1.2.0)` | ✅ | Full 6-language L10n tables; non-blocking deadSession teardown in helper; LicensesSheet fallback; GUI supports 6 languages but the C++ library only en/zh (`Language.cValue` falls back to English); failed sessions stay visible (no forced reset to idle) |
-| 46 | `security` + `feat(gui)`: SHA-pinned CI actions, spawn fd hygiene, macOS 27 CI, AppKit-owned main window, SDK stamp, opt-in Advanced → Interfaces, local-link devices | 🚧 | Draft PR. libusb 1.0.30 still latest (hash re-verified). Local-link devices (drones, controllers, goggles, gadget boards): live `LinkAssessment`, passive peer IPv4 (`peer_address.h`, `tk_session_status_t.peer_ipv4`), service demotion when no router, session-only address. Then a deep cleanup: remaining Chinese translated (tests, CMake, benchmarks, CI), review-driven fixes (pitfalls 37-42), dead code removed. Then ideas from upstream XiaoMiku01/TetherKit PRs #6, #19, #22-#25 (pitfalls 43-44), and later #21, #29, #30 (persistent failure banner with Dismiss, network settings editable before connecting; pitfall 47). Then self-update with Sparkle (pitfall 48, docs/GUI-ARCHITECTURE.md 4.10). Then the Simple/Detailed layouts (chooser after setup, one-time announcement for updated installs, ⇧⌘L) and opt-in auto-connect (pitfall 49). Then UI snapshots on runners and the shared-runner CI policy (section 10, pitfall 50) with CONTRIBUTING, CODE_OF_CONDUCT and SECURITY. See docs/MACOS-27.md, docs/ADVANCED-TOOLS.md, docs/LOCAL-DEVICES.md, SECURITY-AUDIT addendum |
+| 46 | `security` + `feat(gui)`: local-link devices, Sparkle self-update, Simple/Detailed layouts, hardening, macOS 27 and shared-runner CI | 🚧 | Draft PR #8. (1) Local-link devices (drones, controllers, goggles, gadget boards), Sparkle self-update, Simple/Detailed layouts with opt-in auto-connect. (2) Hardening: SHA-pinned actions, spawn fd hygiene, review-driven fixes (pitfalls 37-44, 47). (3) Infrastructure: macOS 27 CI, UI snapshots, shared-runner CI policy (section 10). See docs/MACOS-27.md, docs/ADVANCED-TOOLS.md, docs/LOCAL-DEVICES.md and the SECURITY-AUDIT addendum |
 
-### Current Status (TetherKitNext, 2026-11-07)
+### Current Status
 
 - **Distribution**: Signed and notarized universal DMG (`scripts/build-release.sh`, shared across CI and releases). In-app updates through **Sparkle 2.10.1** (user-confirmed; EdDSA feed at `releases/latest/download/appcast.xml`, stable releases only) when the release has the `SPARKLE_ED_PRIVATE_KEY` secret and the `SPARKLE_ED_PUBLIC_KEY` variable; otherwise check-only. Security audit documented in [docs/SECURITY-AUDIT.md](docs/SECURITY-AUDIT.md).
 - **Privileged Daemon**: `SMAppService` with label `com.tetherkitnext.helperd`, executed in-place from the `.app` bundle; automatically cleans up legacy `com.tetherkit.helper` installs on first run. XPC protocol revision 5.
-- **Tests**: 24 CTest suites (incl. `core.peer_address`); SwiftPM suites `TetherKitNextIPCTests` and `TetherKitNextUIModelTests` (panes, interface traffic, link assessment). Test names and messages are English; only test data that checks multibyte handling or the zh table itself is Chinese.
-- **CI** (tiered by the shared-runner policy, section 10): Native builds and tests on `macos-15`, `macos-26`, `macos-15-intel` and `xcode-27` (macOS 27 Golden Gate), universal `.app` + DMG packaging, Intel hardware DMG installation smoke test, ThreadSanitizer, `feth` ABI gate (also on macOS 27), and a macOS 27 GUI build + launch smoke test. All third-party actions are pinned to commit SHAs (Dependabot updates them). **CodeQL** (`codeql.yml`: c-cpp, swift, actions; security-extended; weekly + PRs; pinned to macOS 26 / Xcode 26) and **Lint** (`lint.yml`: clang-format 18 on changed lines, blocking; clang-tidy on changed sources, advisory).
-
-### Historical Upstream Status (Recorded at v0.1.5)
-
-- **Tests**: 23 CTest suites passing (including `common.i18n` placeholder verification); 17 SwiftPM unit tests passing (`LocalizationTests`, `HelperConstantsTests`, `AuthorizationTests`).
-- **Build**: Zero warnings under `-Werror` across CLI, shared library (`libtetherkitnext`), and SwiftUI GUI.
-- **Runtime**: `--version`, `--help`, and `--list` work without root; bilingual Chinese/English switching updates GUI views, app menus, C++ library logs, and helper messages immediately at runtime.
-- **End-to-End Hardware Benchmarks**: **RX 324–327 Mbps / TX 239–302 Mbps** over USB 2.0 High-Speed (426 Mbps theoretical limit); zero TX drops after `WaitForSendCapacity` fix.
+- **Tests**: 24 CTest suites (incl. `core.peer_address`); SwiftPM suites (`TetherKitNextIPCTests`: localization, helper constants, authorization, code signing, rate formatting; `TetherKitNextUIModelTests`: panes, interface traffic, link assessment, auto-connect policy, interface style, session failure). Test names and messages are English; only test data that checks multibyte handling or the zh table itself is Chinese.
+- **CI** (tiered by the shared-runner policy, section 10): Native builds and tests on `macos-15`, `macos-26`, `macos-15-intel` and `xcode-27` (macOS 27 Golden Gate), universal `.app` + DMG packaging, Intel hardware DMG installation smoke test, ThreadSanitizer, `feth` ABI gate (also on macOS 27), and a macOS 27 GUI build + launch smoke test. All third-party actions are pinned to commit SHAs (Dependabot updates them). **CodeQL** (`codeql.yml`: c-cpp, swift, actions, python; security-extended; weekly + PRs; pinned to macOS 26 / Xcode 26) and **Lint** (`lint.yml`: clang-format 18 on changed lines, blocking; clang-tidy on changed sources, advisory). **UI snapshots** (`ui-snapshots.yml`) run only on the triggers in section 10. The `CI result` job in `ci.yml` is the single required check. Section 10 says what runs when.
 
 ### GUI & Architecture Notes
 
@@ -321,6 +314,7 @@ Open items for future investigation:
 - [ ] Bimodal TCP TX throughput (~240 vs. ~300 Mbps stable modes, both with 0 retransmissions).
 - [ ] Bidirectional RTT inflation (0.4 ms idle → 16.6 ms under full RX load).
 - [ ] Static IPv4 DNS adoption across macOS network transitions (DHCP path is verified).
+- [ ] Survey of RNDIS parameters across Android OEM kernels (sampled so far: vivo with 10 packets / 15800 bytes, mainline Linux gadget with 1 packet / 1580 bytes).
 
 ### 6.4 Verified: Real-Device End-to-End (Android USB Tethering)
 
@@ -334,9 +328,9 @@ RNDIS negotiation complete: version 1.0, MTU 1500, device aggregation limit 1580
 
 ### 6.5 Fixed: High-Load TX Frame Drops
 
-**Root cause**: `Bridge::RunTransmitExtractor` immediately discarded remaining frames in a batch when the 4-slot USB bulk OUT pool was full instead of waiting a few hundred microseconds for a transfer completion.
+**Root cause**: `Bridge::RunTransmitExtractor` discarded the rest of a batch when the 4-slot USB bulk OUT pool was full, instead of waiting for a transfer completion.
 
-**Fix**: `SendFrames` returns `SendOutcome{consumed, sent_frames, sent_bytes, skipped}` and the bridge calls `WaitForSendCapacity(50ms)` when `consumed == 0`, delegating burst absorption to the 4 MiB kernel BPF buffer.
+**Fix**: `SendFrames` returns `SendOutcome{consumed, sent_frames, sent_bytes, skipped}`; when `consumed == 0` the bridge calls `WaitForSendCapacity(50ms)`, and the 4 MiB kernel BPF buffer absorbs bursts. The full analysis is in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 | Metric | Before Fix | After Fix |
 |---|---:|---:|
@@ -511,7 +505,7 @@ GitHub-hosted macOS runners are shared and scarce. GitHub's documented limit is 
 |---|---|
 | Docs-only change (`*.md`, `docs/`, licence, issue templates) | **None** (`ci.yml` `plan` job; CodeQL `paths-ignore`) |
 | Push to a **draft** PR | **Fast set, 2 jobs**: `C++ + feth ABI · macos-26`, `Universal app + DMG`. CodeQL runs its Linux languages only; clang-tidy is skipped |
-| PR **ready for review** (and pushes to it), push to `main`, weekly schedule, manual run | **Full set**: C++ + feth ABI on macos-15/26/15-intel/xcode-27, universal app, Intel/old-macOS DMG install test, macOS 27 GUI, ThreadSanitizer, CodeQL C/C++ + Swift, clang-tidy |
+| PR **ready for review** (and pushes to it), push to `main`, weekly schedule, manual run | **Full set**: C++ + feth ABI on macos-15/26/15-intel/xcode-27, universal app, Intel/old-macOS DMG install test, macOS 27 GUI, ThreadSanitizer, CodeQL C/C++ + Swift, clang-tidy (when C++ sources changed) |
 | DMG layout scripts changed (`scripts/make-dmg.sh`, `scripts/dmg/`) on a full run | + Finder DMG window check |
 | `ui-snapshots` label, PR leaving draft with GUI changes, or manual run | UI snapshots (macOS 26 + 15) |
 | `v*` tag | Release build (one job) |

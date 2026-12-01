@@ -319,7 +319,7 @@ More detail: [docs/DESIGN.md](docs/DESIGN.md) ·
 
 ### Building
 
-You need macOS 14 or later, **Xcode 26** and CMake 3.24 or newer.
+The app runs on macOS 14 or later. Building it needs macOS 15 or later with **Xcode 26**, and CMake 3.24 or newer.
 
 ```bash
 # The whole thing: universal app + disk image, with all tests

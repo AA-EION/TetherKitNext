@@ -2,6 +2,8 @@
 
 Date: 2026-09-25 · Base: upstream `XiaoMiku01/TetherKit` v0.1.5 (`1ded051`)
 
+The body of this document is the original audit; dated addenda at the end cover later changes.
+
 Scope: every source file in this repository — the C++ driver (`src/`,
 `include/`), the C ABI, the Swift app, the root daemon, the build scripts and
 the CI workflows — reviewed for backdoors, memory safety, privilege
@@ -14,7 +16,7 @@ Developer ID signing and notarization.
 
 | Check | Result |
 |---|---|
-| Outbound network connections | One: the optional, read-only GitHub release check (`UpdateChecker.swift`). It downloads nothing and runs nothing. |
+| Outbound network connections | Two optional ones. The read-only GitHub release check (`UpdateChecker.swift`) downloads nothing and runs nothing. Sparkle fetches the appcast and, after the user confirms, the update download; the EdDSA signature and Team ID are verified (see the 2026-12-01 addendum). |
 | Process execution | `/usr/sbin/ipconfig` and `/sbin/route` with absolute paths through `posix_spawn` and an argv array (no shell). Arguments are validated interface names (`feth<N>`) and IPv4 literals. The legacy installer's `execv("/bin/bash")` has been removed. |
 | Dynamic code loading | Upstream: `dlsym("AuthorizationExecuteWithPrivileges")` (removed). Now only `dlsym("_SCNetworkInterfaceCreateWithBSDName")`, a documented, optional lookup of an Apple SPI. |
 | Obfuscation, encoded payloads, hidden persistence | None. The only persistence is the LaunchDaemon, which the user approves and can see in System Settings › Login Items. |
@@ -96,7 +98,7 @@ response could open `file://` or custom-scheme URLs.
 **L1. Root child processes inherited the full environment.** `ipconfig` and
 `route` now run with a fixed `PATH` and `LANG=C`.
 
-**L2. The CI ABI gate could never pass.** It searched the log for a legacy Chinese message ("Created feth"),
+**L2. The CI `feth ABI gate` step could never pass.** It searched the log for a legacy Chinese message ("Created feth"),
 a string that disappeared when log messages were localized. It now pins
 `TETHERKITNEXT_LANG=en` and matches the current message.
 
@@ -135,13 +137,13 @@ a string that disappeared when log messages were localized. It now pins
 | No deprecated privilege APIs | AEWP removed; SMAppService (macOS 13+) is used |
 | Library validation | All bundled dylibs are signed by the same team |
 | Notarization + stapling | App (zip) → staple → DMG → notarize → staple (`make-dmg.sh`) |
-| Private API use | `feth`'s `if_fake` ioctl ABI (the core of the product, gated by the CI ABI check) and one optional SystemConfiguration SPI (resolved at runtime). Both are fine for Developer ID distribution; neither would be allowed on the Mac App Store. |
+| Private API use | `feth`'s `if_fake` ioctl ABI (the core of the product, gated by the `feth ABI gate` step of the CI `native` job) and one optional SystemConfiguration SPI (resolved at runtime). Both are fine for Developer ID distribution; neither would be allowed on the Mac App Store. |
 | Third-party licenses | libusb (LGPL-2.1) is shipped as a separate, replaceable dylib, with its license text in `Contents/Resources/Licenses` |
 
 ## Residual risks and recommendations
 
 * **Kernel private ABI.** `if_fake_request` and the `BIOC*` private ioctls can
-  change in any macOS release. The CI ABI gate runs on each runner image; keep
+  change in any macOS release. The `feth ABI gate` step of the CI `native` job runs on each runner image; keep
   it required.
 * **Ad-hoc development builds** have no Team ID to pin, so they fall back to
   the authorization-only XPC model. Only distribute builds signed with a

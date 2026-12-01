@@ -113,29 +113,25 @@ Data path started: RX ring 2048 frames (4352 KiB), RX write batch 64 frames, TX 
 | libusb **control transfers** are ~10× slower on Apple Silicon | Keepalive and OID queries take milliseconds | No. Keepalive intervals should not be shortened, and control operations must never enter the data hot path |
 | `BIOCSBATCHWRITE` is macOS 14+ only | One syscall per RX frame on macOS 13 and earlier | No; automatically falls back to per-frame writes |
 | Community reports of kernel mbuf exhaustion panic on `feth` at **> 5–8 Gbps** | Very low risk for this project | RNDIS over USB 2.0 measures ~325 Mbps RX / ~235 Mbps TX, and even USB 3 rarely exceeds 1–2 Gbps—well below that threshold |
-| ~~TX backpressure frame drops under heavy load~~ | ~~Dropped 1889 frames in 6 seconds~~ | **Fixed**: the bridge now waits for a free transfer slot instead of dropping immediately, reducing TX drops to 0. See "Root Cause and Fix of TX Frame Drops" in [BENCHMARKS.md](BENCHMARKS.md) |
-| RTT inflates from 0.4 ms to 16.6 ms under bidirectional load | No longer causes throughput collapse after fixing TX drops (bidirectional TX improved from 4.8 → 87 Mbps), but latency-sensitive traffic is still affected | Partially. Reducing RX queue depth can mitigate bufferbloat at the cost of peak RX throughput; exact trade-off not yet measured |
-| Bimodal TCP TX throughput (~240 Mbps vs. ~300 Mbps stable states) | Throughput fluctuates between two stable modes, though both have zero retransmissions (not packet loss) | Root cause not yet identified |
+| RTT inflation under bidirectional load; bimodal TCP TX throughput | Latency-sensitive traffic is affected; TX throughput alternates between two stable modes with zero retransmissions | Not yet. Both are open items in [AGENTS.md section 6.3](../AGENTS.md#63-completed--open-verification-items) |
 
 ---
 
-## Measured Conclusions (Completed 2026-07-28)
+## Measured Conclusions
 
-All four items previously listed as "unmeasured estimates" now have real hardware measurements. Full data and methodology are in [BENCHMARKS.md](BENCHMARKS.md); below is the summary:
+Full data and methodology are in [BENCHMARKS.md](BENCHMARKS.md); summary:
 
-| Original Estimate | Measured Value | Difference |
+| Item | Measured Value | Note |
 |---|---|---|
-| BPF `write()` ~700 ns (extrapolated from `write(/dev/null)`) | **2181 ns** | **~3× more expensive** |
-| `BIOCSBATCHWRITE` speedup factor unknown | 805 ns/frame (batch ≥ 32) | **~2.7× speedup** |
-| Whether end-to-end throughput can approach 426 Mbps | RX **324–327 Mbps** (77% of theoretical limit) | Close, though bounded by USB/gadget overhead |
-| `feth` round-trip latency unknown | **24.5 µs** | Accounts for only ~5% of end-to-end RTT |
+| BPF `write()` | **2181 ns** | About 3x the ~700 ns extrapolated from `write(/dev/null)` |
+| `BIOCSBATCHWRITE` | 805 ns/frame (batch >= 32) | About 2.7x faster than single writes |
+| End-to-end RX throughput | **324-327 Mbps** | 77% of the 426 Mbps theoretical limit |
+| `feth` round-trip latency | **24.5 µs** | About 5% of end-to-end RTT |
 
-Three key takeaways:
+Takeaways:
 
 1. **BPF writing is not the bottleneck.** Although single writes are 3× more expensive than estimated, batch writes still achieve 1.24 million frames/sec (~15 Gbps at 1514 bytes), whereas USB 2.0 high-speed requires only ~27k frames/sec — a 45× safety margin. Earlier concerns that BPF writes would cap theoretical RX throughput can be put to rest.
 2. **This overhead is nearly independent of frame length** (1934 ns for 64 bytes vs. 2181 ns for 1514 bytes, a 13% difference). Almost all of the cost is per-call fixed overhead, which is why batch writing is critical rather than shrinking frames.
-3. **The TX path was previously the weak side; its root cause has been identified and fixed.** Drops were occurring in our own TX path because the bridge **immediately discarded** remaining frames in a batch whenever the bulk OUT transfer pool was full, even though a slot would become free within a few hundred microseconds. Switching to bounded waiting reduced TX drops from 1889 → **0**, TCP TX retransmissions from 3829 → **0**, and boosted bidirectional concurrent TX from **4.8 → 87 Mbps**. This also invalidated an earlier tuning recommendation: after the fix, setting `--tx-transfers` to 4, 8, or 16 shows no discernible difference, so the default remains 4. See [BENCHMARKS.md](BENCHMARKS.md) for details.
+3. **TX frame drops came from our own TX path.** The bridge **immediately discarded** remaining frames in a batch whenever the bulk OUT transfer pool was full, even though a slot would become free within a few hundred microseconds. Switching to bounded waiting reduced TX drops from 1889 → **0**, TCP TX retransmissions from 3829 → **0**, and boosted bidirectional concurrent TX from **4.8 → 87 Mbps**. After the fix, setting `--tx-transfers` to 4, 8, or 16 shows no discernible difference, so the default remains 4. See [BENCHMARKS.md](BENCHMARKS.md) for details.
 
-**Lesson learned**: The original drop logic had a convincing comment claiming that waiting would cause invisible kernel buffer drops. Both premises were false: `bs_drop` is read back on every batch and displayed in the stats line, and the 4 MiB kernel buffer is specifically meant to absorb bursts. **When writing a justification for a deliberate design choice, always check the orders of magnitude**: a pool depth of 4 slots vs. ~26 slots needed for a burst immediately reveals the mismatch.
-
-Still open: the bimodal TCP TX behavior and RTT inflation under bidirectional load. See the final section of [BENCHMARKS.md](BENCHMARKS.md).
+Open items (bimodal TCP TX throughput, RTT inflation under bidirectional load) are listed in [AGENTS.md section 6.3](../AGENTS.md#63-completed--open-verification-items).

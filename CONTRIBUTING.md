@@ -21,7 +21,7 @@ Security problems go through [SECURITY.md](SECURITY.md), never a public issue.
 
 ## Building and testing
 
-Requirements: a Mac with macOS 15 or later, Xcode 26, CMake 3.28+, and libusb
+Requirements: a Mac with macOS 15 or later and Xcode 26 to build (the app runs on macOS 14+), CMake 3.24+, and libusb
 (`brew install libusb`, or `scripts/build-libusb.sh` for the pinned universal
 build). No phone and no root are needed for the default tests.
 
@@ -73,7 +73,7 @@ does not need to:
 |---|---|
 | Docs-only change (Markdown, `docs/`) | Nothing |
 | Push to a **draft** pull request | Fast set: macOS 26 build, unit tests and `feth` ABI tests, plus the universal app and DMG (2 jobs) |
-| PR marked **ready for review**, pushes to it, `main`, weekly, manual runs | Full set: macOS 15, 26, 15-Intel and 27, Intel install test, macOS 27 GUI, ThreadSanitizer, CodeQL, clang-tidy |
+| PR marked **ready for review**, pushes to it, `main`, weekly, manual runs | Full set: macOS 15, 26, 15-Intel and 27, Intel install test, macOS 27 GUI, ThreadSanitizer, CodeQL, clang-tidy (when C++ sources changed) |
 | DMG layout scripts changed | Plus the Finder DMG check |
 | `ui-snapshots` label or manual run | UI screenshots of both layouts |
 

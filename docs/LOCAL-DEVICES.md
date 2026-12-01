@@ -15,13 +15,9 @@ speaks RNDIS to any device that matches the standard interface signatures
 (no vendor table), so the work here is about **behaving correctly once
 connected**.
 
-## What goes wrong without this
+## Why this matters
 
-| Device behavior | Old result |
-|---|---|
-| No DHCP server (fixed address) | "DHCP got no lease within 10 s" alert: looks broken. |
-| DHCP without a router | Connected but "no internet". With *Route all traffic* on, our service stayed **first in the service order**, so the device could outrank the Mac's real internet. |
-| Fixed address | The user had to guess the device's subnet. |
+Treating such a device like a phone shows a "DHCP got no lease within 10 s" alert for fixed-address devices, and with *Route all traffic* on a device that offers DHCP but no router could outrank the Mac's real internet in the service order.
 
 ## Design
 
