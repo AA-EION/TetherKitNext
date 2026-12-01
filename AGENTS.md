@@ -431,3 +431,63 @@ TETHERKITNEXT_LIB_DIR=$PWD/build/lib swift test  --package-path gui
 ./build/bin/tetherkitnext-cli --lang zh --list
 ctest --test-dir build -R common.i18n --output-on-failure
 ```
+
+---
+
+## 9. Release Signing & Self-Update Setup (Maintainer's Mac) — **Open To-Do**
+
+> **Status: not done yet.** The code for self-update (Sparkle) is in place, but no signing key exists yet, so no build updates itself. An agent running **on the maintainer's Mac** (with Xcode 26, the maintainer's Keychain and an authenticated `gh` CLI) should carry out the steps below when asked to "build, sign and publish". A cloud/Linux agent cannot do this: it needs the Keychain and `codesign`/`notarytool`.
+
+### 9.1 What the Release workflow needs
+
+| Name | Kind | Required for | Content |
+|---|---|---|---|
+| `MACOS_CERTIFICATE_P12` | secret | stable releases | base64 of the "Developer ID Application" certificate + private key exported as .p12 |
+| `MACOS_CERTIFICATE_PASSWORD` | secret | stable releases | the .p12 export password |
+| `NOTARY_KEY_P8` | secret | stable releases | base64 of an App Store Connect API key (.p8) |
+| `NOTARY_KEY_ID` | secret | stable releases | that key's ID |
+| `NOTARY_ISSUER_ID` | secret | stable releases | App Store Connect issuer ID |
+| `SPARKLE_ED_PRIVATE_KEY` | secret | self-update | Sparkle EdDSA private key (export of `generate_keys -x`) |
+| `SPARKLE_ED_PUBLIC_KEY` | **variable** (not secret) | self-update | the matching public key, base64 |
+
+Check what already exists before creating anything: `gh secret list` and `gh variable list`. **Never overwrite an existing `SPARKLE_ED_*` value** without the maintainer's explicit approval: replacing the key pair strands every installed copy (they would reject all future updates and need a manual download).
+
+### 9.2 One-time Sparkle key setup
+
+1. Get Sparkle's tools from the exact version the app uses (2.10.1, `gui/Package.swift`). Either build the GUI once (`swift build --package-path gui`) and use `gui/.build/artifacts/sparkle/Sparkle/bin/`, or download `Sparkle-2.10.1.tar.xz` from the Sparkle GitHub release.
+2. Create the key pair (stored in the login Keychain; prints the public key):
+   ```bash
+   gui/.build/artifacts/sparkle/Sparkle/bin/generate_keys
+   ```
+   If a key already exists in the Keychain, it prints that one instead: reuse it, do not create another.
+3. Store both in GitHub **without the private key ever appearing in a chat, log, command line or commit**:
+   ```bash
+   umask 077
+   gui/.build/artifacts/sparkle/Sparkle/bin/generate_keys -x "$TMPDIR/sparkle_private_key"
+   gh secret set SPARKLE_ED_PRIVATE_KEY --repo AA-EION/TetherKitNext < "$TMPDIR/sparkle_private_key"
+   rm -P "$TMPDIR/sparkle_private_key"
+   gh variable set SPARKLE_ED_PUBLIC_KEY --repo AA-EION/TetherKitNext --body "<public key printed in step 2>"
+   ```
+4. Remind the maintainer to back up the Keychain item ("Private key for signing Sparkle updates"). Losing it means installed apps can never auto-update again.
+
+### 9.3 Publishing a release
+
+1. Bump `VERSION` in `CMakeLists.txt` (the tag must match it) and commit on `main`.
+2. Tag and push: `git tag -a vX.Y.Z -m "TetherKitNext X.Y.Z" && git push origin vX.Y.Z` (a `-beta.N`/`-rc.N` suffix makes a prerelease, which gets no appcast).
+3. The Release workflow builds, signs, notarizes, and for stable tags with the Sparkle key: signs the DMG, verifies it against the key inside the built app (`scripts/verify-sparkle-signature.swift`), and uploads `appcast.xml`, `TetherKitNext-X.Y.Z.dmg` and `TetherKitNext.dmg`.
+4. Verify after publishing:
+   ```bash
+   curl -fsSL https://github.com/AA-EION/TetherKitNext/releases/latest/download/appcast.xml | head -30
+   ```
+   The `<sparkle:version>` must be greater than the previous release's, and the enclosure URL must download.
+5. **Releases come only from `release.yml`** (pitfall 48): `CFBundleVersion` is its run number.
+
+### 9.4 Local signed build (optional, for testing on the Mac)
+
+```bash
+export TETHERKITNEXT_SIGN_IDENTITY="Developer ID Application: <Name> (<TEAMID>)"
+export TETHERKITNEXT_SPARKLE_PUBLIC_KEY="<public key>"   # omit to build a check-only app
+./scripts/build-release.sh
+```
+
+To test an update end to end, install an older signed build, publish a newer one (or serve a local appcast through `TETHERKITNEXT_SPARKLE_FEED_URL` at build time; it must be https), and use **Check for Updates…**.
