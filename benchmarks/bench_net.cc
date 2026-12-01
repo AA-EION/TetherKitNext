@@ -1,18 +1,21 @@
-// Benchmarks of the feth / BPF link layer -- **needs root**.
+// Benchmarks of the feth / BPF link layer; **needs root**.
 //
-// This group fills in the items that had been long left hanging in the last section of docs/BENCHMARKS.md: the real cost of a BPF write,
-// the speedup factor of BIOCSBATCHWRITE relative to per-frame writes, the per-frame cost of batch reads, and the
-// round-trip latency of the feth data path. Before this, these numbers all came from research estimates (that ~700 ns write cost came from
-// `write(/dev/null)`, **not** a measurement on a real BPF descriptor).
+// This group fills in the items that had been long left hanging in the last section of
+// docs/BENCHMARKS.md: the real cost of a BPF write, the speedup factor of BIOCSBATCHWRITE relative
+// to per-frame writes, the per-frame cost of batch reads, and the round-trip latency of the feth
+// data path. Before this, these numbers all came from research estimates (that ~700 ns write cost
+// came from `write(/dev/null)`, **not** a measurement on a real BPF descriptor).
 //
 // How the fixture is set up:
 //   feth0 (system side, configured with 10.99.99.1) <-> feth1 (driver side)
-//   * driver_perframe / driver_batched: two BPF descriptors both attached to feth1,
-//     with BIOCSBATCHWRITE turned off and on respectively, for the A/B of per-frame writes vs batch writes;
+//   * driver_perframe / driver_batched: two BPF descriptors both attached to feth1, with
+//     BIOCSBATCHWRITE turned off and on respectively, for the A/B of per-frame writes vs batch
+//     writes;
 //   * system_link: attached to feth0, used to pour traffic toward feth1 to measure read cost.
 //
-// WARNING: The write cost naturally includes the overhead of "the peer's IP stack receiving the frame and discarding it" -- which is exactly the price the real RX path
-// pays for every frame, so measuring this way is correct, and it should not be deliberately bypassed.
+// WARNING: The write cost naturally includes the overhead of "the peer's IP stack receiving the
+// frame and discarding it", which is exactly the price the real RX path pays for every frame, so
+// measuring this way is correct, and it should not be bypassed.
 #include "bench_net.h"
 
 #include <array>
@@ -54,8 +57,9 @@ constexpr std::size_t kArpFrameBytes = 42;
 
 std::vector<std::byte> MakeFrame(std::uint32_t length) {
   std::vector<std::byte> frame(length, std::byte{0});
-  // Broadcast destination MAC + locally administered source MAC, with EtherType 0x0800. The content itself is unimportant;
-  // what matters is that it is a structurally legal Ethernet frame that the peer will actually accept and then discard.
+  // Broadcast destination MAC + locally administered source MAC, with EtherType 0x0800. The content
+  // itself is unimportant; what matters is that it is a structurally legal Ethernet frame that the
+  // peer will actually accept and then discard.
   for (int i = 0; i < 6; ++i) {
     frame[static_cast<std::size_t>(i)] = std::byte{0xFF};
   }
@@ -130,7 +134,7 @@ std::vector<std::byte> MakeArpRequest() {
   };
   if (!fill(request.ifra_addr, address) || !fill(request.ifra_mask, "255.255.255.0")) {
     ::close(fd);
-    return "inet_pton 失败";
+    return "inet_pton failed";
   }
   const int result = ::ioctl(fd, SIOCAIFADDR, &request);
   const int saved_errno = errno;
@@ -143,7 +147,8 @@ struct Fixture {
   std::unique_ptr<net::FethPair> pair;
   std::unique_ptr<net::BpfLink> driver_perframe;  ///< feth1, batch writes turned off
   std::unique_ptr<net::BpfLink> driver_batched;   ///< feth1, batch writes turned on
-  std::unique_ptr<net::BpfLink> system_link;      ///< feth0, used to pour in traffic in that direction
+  /// feth0, used to pour in traffic in that direction
+  std::unique_ptr<net::BpfLink> system_link;
   bool batch_write_available = false;
 };
 
@@ -151,7 +156,8 @@ Fixture* g_fixture = nullptr;  // NOLINT(cppcoreguidelines-avoid-non-const-globa
 
 /// Write benchmark: hands `frames_per_write` frames as one batch to WriteFrames.
 ///
-/// The unit of measurement is the **frame**, so numbers of per-frame writes and batch writes can be compared directly side by side.
+/// The unit of measurement is the **frame**, so numbers of per-frame writes and batch writes can be
+/// compared directly side by side.
 std::uint64_t BenchWrite(net::BpfLink& link, std::uint64_t frame_iterations,
                          std::uint32_t frame_bytes, std::uint32_t frames_per_write) {
   const std::vector<std::byte> frame = MakeFrame(frame_bytes);
@@ -164,7 +170,9 @@ std::uint64_t BenchWrite(net::BpfLink& link, std::uint64_t frame_iterations,
   while (written < frame_iterations) {
     const auto result = link.WriteFrames(batch);
     if (!result) {
-      break;  // peer queue saturated and similar cases: honestly count by the number of frames actually written.
+      // peer queue saturated and similar cases: honestly count by the number of frames actually
+      // written.
+      break;
     }
     written += result->frames_written;
     DoNotOptimize(result->bytes_written);
@@ -174,8 +182,9 @@ std::uint64_t BenchWrite(net::BpfLink& link, std::uint64_t frame_iterations,
 
 /// Read benchmark: pours `burst` frames in from feth0, then reads them back from feth1.
 ///
-/// WARNING: This item measures the combined cost of **write + read**, not pure reading -- the harness can only time the whole
-/// closure. To get the pure read cost, subtract the write benchmark value at the same batch size.
+/// WARNING: This item measures the combined cost of **write + read**, not pure reading; the harness
+/// can only time the whole closure. To get the pure read cost, subtract the write benchmark value
+/// at the same batch size.
 std::uint64_t BenchWriteThenRead(std::uint64_t frame_iterations, std::uint32_t frame_bytes,
                                  std::uint32_t burst) {
   Fixture& fixture = *g_fixture;
@@ -192,7 +201,8 @@ std::uint64_t BenchWriteThenRead(std::uint64_t frame_iterations, std::uint32_t f
       break;
     }
     std::uint32_t drained = 0;
-    // Give up after a bounded number of spins: feth drops frames under queue pressure, so it is normal not to get them all back.
+    // Give up after a bounded number of spins: feth drops frames under queue pressure, so it is
+    // normal not to get them all back.
     for (int attempt = 0; attempt < 4 && drained < written->frames_written; ++attempt) {
       const auto received = fixture.driver_batched->ReadFrames();
       if (!received) {
@@ -206,9 +216,11 @@ std::uint64_t BenchWriteThenRead(std::uint64_t frame_iterations, std::uint32_t f
   return completed;
 }
 
-/// feth data-path round-trip latency: write an ARP request from the driver side, and wait for the system-side IP stack's reply to be read back.
+/// feth data-path round-trip latency: write an ARP request from the driver side, and wait for the
+/// system-side IP stack's reply to be read back.
 ///
-/// This is the only true **latency** metric -- the previous items are all amortized costs in the throughput sense.
+/// This is the only true **latency** metric; the previous items are all amortized costs in the
+/// throughput sense.
 std::uint64_t BenchArpRoundTrip(std::uint64_t iterations) {
   Fixture& fixture = *g_fixture;
   const std::vector<std::byte> request = MakeArpRequest();
@@ -234,7 +246,9 @@ std::uint64_t BenchArpRoundTrip(std::uint64_t iterations) {
       }
     }
     if (!answered) {
-      break;  // when the neighbor table already has a cache the system side no longer answers; stop here rather than over-report.
+      // when the neighbor table already has a cache the system side no longer answers; stop here
+      // rather than over-report.
+      break;
     }
     ++completed;
   }
@@ -245,7 +259,7 @@ std::uint64_t BenchArpRoundTrip(std::uint64_t iterations) {
 
 bool RegisterNetBenchmarks(Runner& runner, std::string& skip_reason) {
   if (!net::IsRunningAsRoot()) {
-    skip_reason = "需要 root（要建 feth 网卡对并打开 /dev/bpf*）";
+    skip_reason = "needs root (creates a feth pair and opens /dev/bpf*)";
     return false;
   }
 
@@ -253,14 +267,14 @@ bool RegisterNetBenchmarks(Runner& runner, std::string& skip_reason) {
 
   auto pair = net::FethPair::Create(1500);
   if (!pair) {
-    skip_reason = std::format("创建 feth 网卡对失败：{}", pair.error().ToString());
+    skip_reason = std::format("creating the feth pair failed: {}", pair.error().ToString());
     return false;
   }
   fixture.pair = std::make_unique<net::FethPair>(std::move(*pair));
 
   const std::string assign_error = AssignIpv4(fixture.pair->SystemSide().Name(), kSystemIp);
   if (!assign_error.empty()) {
-    skip_reason = std::format("给系统侧配地址失败：{}", assign_error);
+    skip_reason = std::format("assigning the system-side address failed: {}", assign_error);
     return false;
   }
 
@@ -277,23 +291,24 @@ bool RegisterNetBenchmarks(Runner& runner, std::string& skip_reason) {
   fixture.system_link = open(fixture.pair->SystemSide().Name(), true);
   if (fixture.driver_perframe == nullptr || fixture.driver_batched == nullptr ||
       fixture.system_link == nullptr) {
-    skip_reason = "打开 BPF 描述符失败";
+    skip_reason = "opening a BPF descriptor failed";
     return false;
   }
   fixture.batch_write_available = fixture.driver_batched->SupportsBatchWrite();
   g_fixture = &fixture;
 
-  // Frames per round: writing is system-call-level overhead (hundreds of nanoseconds to microseconds), and tens of thousands of frames are stable enough,
-  // and more would only make the whole round run longer.
+  // Frames per round: writing is system-call-level overhead (hundreds of nanoseconds to
+  // microseconds), and tens of thousands of frames are stable enough, and more would only make the
+  // whole round run longer.
   constexpr std::uint64_t kWriteOps = 20000;
   constexpr std::uint64_t kReadOps = 20000;
 
-  runner.Add("BPF 写入（逐帧 write）", "1514 字节",
+  runner.Add("BPF write (per-frame write)", "1514 bytes",
              Config{.ops_per_round = kWriteOps, .bytes_per_op = kFullFrameBytes},
              [](std::uint64_t n) {
                return BenchWrite(*g_fixture->driver_perframe, n, kFullFrameBytes, 1);
              });
-  runner.Add("BPF 写入（逐帧 write）", "64 字节",
+  runner.Add("BPF write (per-frame write)", "64 bytes",
              Config{.ops_per_round = kWriteOps, .bytes_per_op = kSmallFrameBytes},
              [](std::uint64_t n) {
                return BenchWrite(*g_fixture->driver_perframe, n, kSmallFrameBytes, 1);
@@ -301,27 +316,29 @@ bool RegisterNetBenchmarks(Runner& runner, std::string& skip_reason) {
 
   if (fixture.batch_write_available) {
     for (const std::uint32_t per_write : {8U, 32U, 64U, 128U}) {
-      runner.Add("BPF 写入（BIOCSBATCHWRITE）", std::format("1514 字节 × 每次 {} 帧", per_write),
+      runner.Add("BPF write (BIOCSBATCHWRITE)",
+                 std::format("1514 bytes × {} frames per write", per_write),
                  Config{.ops_per_round = kWriteOps, .bytes_per_op = kFullFrameBytes},
                  [per_write](std::uint64_t n) {
                    return BenchWrite(*g_fixture->driver_batched, n, kFullFrameBytes, per_write);
                  });
     }
-    runner.Add("BPF 写入（BIOCSBATCHWRITE）", "64 字节 × 每次 64 帧",
+    runner.Add("BPF write (BIOCSBATCHWRITE)", "64 bytes × 64 frames per write",
                Config{.ops_per_round = kWriteOps, .bytes_per_op = kSmallFrameBytes},
                [](std::uint64_t n) {
                  return BenchWrite(*g_fixture->driver_batched, n, kSmallFrameBytes, 64);
                });
   }
 
-  runner.Add("feth 往返（写+读合计）", "1514 字节 × 每批 64 帧",
+  runner.Add("feth round trip (write + read)", "1514 bytes × 64 frames per batch",
              Config{.ops_per_round = kReadOps, .bytes_per_op = kFullFrameBytes},
              [](std::uint64_t n) { return BenchWriteThenRead(n, kFullFrameBytes, 64); });
 
-  // The round-trip latency is only run a few hundred times: each one has to wait for the peer IP stack to really answer, and is an operation under a millisecond yet far slower than
-  // the previous items; running too many gives no extra information.
-  runner.Add("feth 往返延迟", "ARP 请求 → 系统侧 IP 栈应答", Config{.ops_per_round = 200},
-             [](std::uint64_t n) { return BenchArpRoundTrip(n); });
+  // The round-trip latency is only run a few hundred times: each one has to wait for the peer IP
+  // stack to really answer, and is an operation under a millisecond yet far slower than the
+  // previous items; running too many gives no extra information.
+  runner.Add("feth round-trip latency", "ARP request → system-side IP stack reply",
+             Config{.ops_per_round = 200}, [](std::uint64_t n) { return BenchArpRoundTrip(n); });
 
   return true;
 }
@@ -330,8 +347,8 @@ void ShutdownNetBenchmarks() noexcept {
   if (g_fixture == nullptr) {
     return;
   }
-  // The order matters: close the BPF descriptor first, then destroy the feth pair. In the reverse order
-  // the interface it is attached to is already gone when BpfLink is destroyed.
+  // The order matters: close the BPF descriptor first, then destroy the feth pair. In the reverse
+  // order the interface it is attached to is already gone when BpfLink is destroyed.
   g_fixture->system_link.reset();
   g_fixture->driver_batched.reset();
   g_fixture->driver_perframe.reset();

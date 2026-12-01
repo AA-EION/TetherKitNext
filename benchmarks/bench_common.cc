@@ -1,9 +1,10 @@
 // Microbenchmarks of the infrastructure layer.
 //
 // These numbers are the baseline for later judging "where the real bottleneck is". In particular:
-//   * memcpy of one frame vs one SPSC enqueue+dequeue -- used to verify the claim in the FrameRing comments that
-//     "the copy is not the bottleneck";
-//   * Cross-thread throughput of the lock-free queue -- determines the theoretical ceiling of the data path.
+//   * memcpy of one frame vs one SPSC enqueue+dequeue; used to verify the claim in the FrameRing
+//     comments that "the copy is not the bottleneck";
+//   * Cross-thread throughput of the lock-free queue: determines the theoretical ceiling of the
+//     data path.
 #include "bench_common.h"
 
 #include <atomic>
@@ -24,7 +25,8 @@
 namespace tetherkitnext::bench {
 namespace {
 
-/// The two most common frame lengths on Ethernet: an MTU-sized full frame and a small TCP ACK frame.
+/// The two most common frame lengths on Ethernet: an MTU-sized full frame and a small TCP ACK
+/// frame.
 constexpr std::uint32_t kFullFrameBytes = 1514;
 constexpr std::uint32_t kSmallFrameBytes = 64;
 
@@ -42,9 +44,10 @@ std::vector<std::byte> MakeFrame(std::uint32_t length) {
 
 /// Plain memcpy: the lower bound of FrameRing's single-copy cost.
 ///
-/// Note these are numbers under a **fully hot cache**: both source and destination stay resident in L1. The source on the real RX path is a buffer written by USB
-/// DMA, which is cold to the CPU cache, so the actual cost will be higher. What is measured here is the lower bound,
-/// used to subtract from FrameRing's round-trip cost to estimate the queue's own overhead.
+/// Note these are numbers under a **fully hot cache**: both source and destination stay resident in
+/// L1. The source on the real RX path is a buffer written by USB DMA, which is cold to the CPU
+/// cache, so the actual cost will be higher. What is measured here is the lower bound, used to
+/// subtract from FrameRing's round-trip cost to estimate the queue's own overhead.
 std::uint64_t BenchMemcpy(std::uint64_t iterations, std::uint32_t frame_bytes) {
   const std::vector<std::byte> source = MakeFrame(frame_bytes);
   std::vector<std::byte> destination(frame_bytes);
@@ -61,8 +64,8 @@ std::uint64_t BenchMemcpy(std::uint64_t iterations, std::uint32_t frame_bytes) {
 
 /// The 11 LoadLe32 calls needed to parse an RNDIS_PACKET_MSG header.
 std::uint64_t BenchParsePacketHeader(std::uint64_t iterations) {
-  // A 44-byte REMOTE_NDIS_PACKET_MSG header, deliberately placed at an odd offset,
-  // to also verify the cost of unaligned reads (should be zero).
+  // A 44-byte REMOTE_NDIS_PACKET_MSG header, placed at an odd offset, to also verify the cost of
+  // unaligned reads (should be zero).
   std::vector<std::byte> buffer(64);
   for (std::size_t i = 0; i < buffer.size(); ++i) {
     buffer[i] = std::byte{static_cast<unsigned char>(i)};
@@ -83,7 +86,8 @@ std::uint64_t BenchParsePacketHeader(std::uint64_t iterations) {
 // SPSC queue
 // ---------------------------------------------------------------------------
 
-/// One single-thread enqueue+dequeue round: measures pure index arithmetic and memory-ordering overhead (no cross-core cache round trip).
+/// One single-thread enqueue+dequeue round: measures pure index arithmetic and memory-ordering
+/// overhead (no cross-core cache round trip).
 std::uint64_t BenchSpscRoundTripSameThread(std::uint64_t iterations) {
   SpscRing<std::uint64_t> ring(1024);
   std::uint64_t sink = 0;
@@ -99,7 +103,8 @@ std::uint64_t BenchSpscRoundTripSameThread(std::uint64_t iterations) {
   return iterations;
 }
 
-/// Cross-thread movement: this is the situation the data path really encounters, including a cache coherence round trip.
+/// Cross-thread movement: this is the situation the data path really encounters, including a cache
+/// coherence round trip.
 std::uint64_t BenchSpscCrossThread(std::uint64_t iterations) {
   SpscRing<std::uint64_t> ring(4096);
   std::atomic<bool> start{false};
@@ -156,11 +161,13 @@ std::uint64_t BenchFrameRingRoundTrip(std::uint64_t iterations, std::uint32_t fr
   return iterations;
 }
 
-/// Cross-thread frame movement: the real model of the RX path (libusb callback thread -> BPF write thread).
+/// Cross-thread frame movement: the real model of the RX path (libusb callback thread -> BPF write
+/// thread).
 ///
-/// `batch_size` = 1 is equivalent to per-frame publishing (one release store per frame, and the cache line holding the write position
-/// bounces across cores once per frame); > 1 uses BatchWrite / BatchRead to amortize the publishing.
-/// This comparison is direct evidence for the single highest-payoff optimization in the entire data-path design.
+/// `batch_size` = 1 is equivalent to per-frame publishing (one release store per frame, and the
+/// cache line holding the write position bounces across cores once per frame); > 1 uses BatchWrite
+/// / BatchRead to amortize the publishing. This comparison is direct evidence for the single
+/// highest-payoff optimization in the entire data-path design.
 std::uint64_t BenchFrameRingCrossThread(std::uint64_t iterations, std::uint32_t frame_bytes,
                                        std::uint32_t batch_size) {
   FrameRing ring(4096, kMaxEthernetFrameBytes);
@@ -196,7 +203,8 @@ std::uint64_t BenchFrameRingCrossThread(std::uint64_t iterations, std::uint32_t 
       if (view.Empty()) {
         break;
       }
-      // Simulate that the consumer really reads the frame content (BPF write reads the whole frame).
+      // Simulate that the consumer really reads the frame content (BPF write reads the whole
+      // frame).
       DoNotOptimize(view.data[0]);
       ++received;
     }
@@ -212,10 +220,11 @@ std::uint64_t BenchFrameRingCrossThread(std::uint64_t iterations, std::uint32_t 
 
 /// The counter update executed for every frame: it must be cheap enough to ignore.
 ///
-/// ClobberMemory() must be put in the loop body: consecutive relaxed atomic read-modify-writes are **allowed** to be
-/// merged by the compiler (N increments of +1 folded into one +N), and without the barrier the measurement would be 0 ns/op -- that is not the counter's
-/// true per-call cost. On the real data path a system call sits between every two counts, so there is no opportunity
-/// to merge, and adding a compiler barrier (no runtime instruction) is the correct model.
+/// ClobberMemory() must be put in the loop body: consecutive relaxed atomic read-modify-writes are
+/// **allowed** to be merged by the compiler (N increments of +1 folded into one +N), and without
+/// the barrier the measurement would be 0 ns/op; that is not the counter's true per-call cost. On
+/// the real data path a system call sits between every two counts, so there is no opportunity to
+/// merge, and adding a compiler barrier (no runtime instruction) is the correct model.
 std::uint64_t BenchCounterUpdate(std::uint64_t iterations) {
   DirectionCounters counters;
   for (std::uint64_t i = 0; i < iterations; ++i) {
@@ -226,7 +235,8 @@ std::uint64_t BenchCounterUpdate(std::uint64_t iterations) {
   return iterations;
 }
 
-/// Comparison: how much more expensive it would be to use fetch_add (a true atomic read-modify-write, which on arm64 is LSE's ldadd).
+/// Comparison: how much more expensive it would be to use fetch_add (a true atomic
+/// read-modify-write, which on arm64 is LSE's ldadd).
 std::uint64_t BenchCounterUpdateFetchAdd(std::uint64_t iterations) {
   std::atomic<std::uint64_t> frames{0};
   std::atomic<std::uint64_t> bytes{0};
@@ -245,48 +255,51 @@ void RegisterCommonBenchmarks(Runner& runner) {
   constexpr std::uint64_t kMicroOps = 2'000'000;
   constexpr std::uint64_t kFrameOps = 500'000;
 
-  runner.Add("memcpy 基线", "1514 字节帧",
+  runner.Add("memcpy baseline", "1514-byte frame",
              Config{.ops_per_round = kFrameOps, .bytes_per_op = kFullFrameBytes},
              [](std::uint64_t n) { return BenchMemcpy(n, kFullFrameBytes); });
-  runner.Add("memcpy 基线", "64 字节帧",
+  runner.Add("memcpy baseline", "64-byte frame",
              Config{.ops_per_round = kFrameOps, .bytes_per_op = kSmallFrameBytes},
              [](std::uint64_t n) { return BenchMemcpy(n, kSmallFrameBytes); });
 
-  runner.Add("字节序", "解析 44 字节 RNDIS 包头（未对齐）", Config{.ops_per_round = kMicroOps},
+  runner.Add("Byte order", "Parse a 44-byte RNDIS header (unaligned)",
+             Config{.ops_per_round = kMicroOps},
              [](std::uint64_t n) { return BenchParsePacketHeader(n); });
 
-  runner.Add("SPSC 队列", "单线程 push+pop", Config{.ops_per_round = kMicroOps},
+  runner.Add("SPSC queue", "Single-thread push+pop", Config{.ops_per_round = kMicroOps},
              [](std::uint64_t n) { return BenchSpscRoundTripSameThread(n); });
-  runner.Add("SPSC 队列", "跨线程搬运", Config{.measure_rounds = 5, .ops_per_round = kFrameOps},
+  runner.Add("SPSC queue", "Cross-thread transfer",
+             Config{.measure_rounds = 5, .ops_per_round = kFrameOps},
              [](std::uint64_t n) { return BenchSpscCrossThread(n); });
 
-  runner.Add("FrameRing", "单线程往返（1514 字节）",
+  runner.Add("FrameRing", "Single-thread round trip (1514 bytes)",
              Config{.ops_per_round = kFrameOps, .bytes_per_op = kFullFrameBytes},
              [](std::uint64_t n) { return BenchFrameRingRoundTrip(n, kFullFrameBytes); });
-  runner.Add("FrameRing", "单线程往返（64 字节）",
+  runner.Add("FrameRing", "Single-thread round trip (64 bytes)",
              Config{.ops_per_round = kFrameOps, .bytes_per_op = kSmallFrameBytes},
              [](std::uint64_t n) { return BenchFrameRingRoundTrip(n, kSmallFrameBytes); });
-  // Comparison of the effect of batch publishing. This is the most important group of numbers for the whole data path: the same queue,
-  // the same amount moved, changing only "how many frames each release store publishes".
+  // Comparison of the effect of batch publishing. This is the most important group of numbers for
+  // the whole data path: the same queue, the same amount moved, changing only "how many frames each
+  // release store publishes".
   for (const std::uint32_t batch : {1U, 4U, 8U, 32U, 64U}) {
     runner.Add(
-        "FrameRing 批量发布",
-        std::format("跨线程 1514 字节 × batch={}", batch),
+        "FrameRing batch publish", std::format("Cross-thread 1514 bytes × batch={}", batch),
         Config{.measure_rounds = 5, .ops_per_round = kFrameOps, .bytes_per_op = kFullFrameBytes},
         [batch](std::uint64_t n) { return BenchFrameRingCrossThread(n, kFullFrameBytes, batch); });
   }
   runner.Add(
-      "FrameRing 批量发布", "跨线程 64 字节 × batch=1",
+      "FrameRing batch publish", "Cross-thread 64 bytes × batch=1",
       Config{.measure_rounds = 5, .ops_per_round = kFrameOps, .bytes_per_op = kSmallFrameBytes},
       [](std::uint64_t n) { return BenchFrameRingCrossThread(n, kSmallFrameBytes, 1); });
   runner.Add(
-      "FrameRing 批量发布", "跨线程 64 字节 × batch=32",
+      "FrameRing batch publish", "Cross-thread 64 bytes × batch=32",
       Config{.measure_rounds = 5, .ops_per_round = kFrameOps, .bytes_per_op = kSmallFrameBytes},
       [](std::uint64_t n) { return BenchFrameRingCrossThread(n, kSmallFrameBytes, 32); });
 
-  runner.Add("统计计数器", "relaxed load+store（本项目做法）", Config{.ops_per_round = kMicroOps},
+  runner.Add("Stats counter", "relaxed load+store (this project)",
+             Config{.ops_per_round = kMicroOps},
              [](std::uint64_t n) { return BenchCounterUpdate(n); });
-  runner.Add("统计计数器", "fetch_add 对比", Config{.ops_per_round = kMicroOps},
+  runner.Add("Stats counter", "fetch_add, for comparison", Config{.ops_per_round = kMicroOps},
              [](std::uint64_t n) { return BenchCounterUpdateFetchAdd(n); });
 }
 

@@ -1,66 +1,91 @@
 import AppKit
 import SwiftUI
 import TetherKitNextIPC
+import TetherKitNextUIModel
 
 /// TetherKitNext's GUI entry point.
 ///
-/// The app runs as the logged-in user with no privileges; everything that needs
-/// root (feth, BPF, IP configuration) is done by the SMAppService daemon over
-/// XPC. See docs/GUI-ARCHITECTURE.md.
+/// The app runs as the logged-in user with no privileges; everything that needs root (feth, BPF, IP
+/// configuration) is done by the SMAppService daemon over XPC. See docs/GUI-ARCHITECTURE.md.
 ///
-/// ★ Menu-bar-only mode ★
-///
-///   Closing the main window does not quit: the app drops to the `.accessory`
-///   activation policy (no Dock icon, no app menu) and lives on as the menu bar
-///   item with live rates. Sessions run in the daemon anyway; the app is only a
-///   window onto them. Reopening the window from the menu bar item brings the
-///   Dock icon back. Polling keeps going (the menu bar needs it) but slows to
-///   2 s while the window is closed and no session is running.
+/// Menu-bar-only mode: closing the main window does not quit. The app drops to the `.accessory` activation
+/// policy (no Dock icon, no app menu) and lives on as the menu bar item with live rates. Sessions run in the
+/// daemon anyway; the app is only a window onto them. Reopening the window from the menu bar item brings the
+/// Dock icon back. Polling keeps going (the menu bar needs it) but slows to 2 s while the window is closed
+/// and no session is running.
 @main
 struct TetherKitNextApplication: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var model = AppModel()
 
     var body: some Scene {
-        // Window, not WindowGroup: one connection panel. Several windows would
-        // just poll the same daemon several times.
-        Window("TetherKitNext", id: WindowID.main) {
-            MainWindowRoot(model: model)
-        }
-        .defaultSize(width: Design.Window.defaultWidth, height: Design.Window.defaultHeight)
-        .windowResizability(.contentMinSize)
-        .windowToolbarStyle(.unified)
-        .commands {
-            CommandGroup(replacing: .newItem) {}
-            CommandGroup(replacing: .appInfo) { AboutMenuItem(model: model) }
-            CommandGroup(after: .appInfo) { AppMenuItems(model: model) }
-        }
-
+        // No Window scene: the main window is an AppKit NSWindow owned by MainWindowController (see there for why).
+        // The menu bar extra is the only SwiftUI scene; app-wide commands attach to it.
         MenuBarExtra {
-            MenuBarPanel(model: model)
+            MenuBarPanel(model: appDelegate.model)
         } label: {
-            MenuBarLabel(model: model)
+            MenuBarLabel(model: appDelegate.model)
         }
         .menuBarExtraStyle(.window)
+        .commands {
+            CommandGroup(replacing: .newItem) {}
+            // Without a Window scene SwiftUI provides no File ▸ Close; ⌘W hides the window like the red button
+            // (menu-bar-only mode).
+            CommandGroup(after: .newItem) { CloseWindowMenuItem(model: appDelegate.model) }
+            CommandGroup(replacing: .appInfo) { AboutMenuItem(model: appDelegate.model) }
+            CommandGroup(after: .appInfo) { AppMenuItems(model: appDelegate.model) }
+            CommandGroup(before: .toolbar) { LayoutMenuItem(model: appDelegate.model) }
+        }
     }
-}
-
-enum WindowID {
-    static let main = "main"
 }
 
 /// Keeps the Dock icon in sync with the main window.
 ///
-/// The previous implementation flipped the activation policy from SwiftUI's
-/// `onDisappear`, which does not fire reliably when a `Window` scene is closed
-/// — the window was gone but the Dock icon stayed. AppKit's window
-/// notifications are authoritative, so the policy is derived from them: any
-/// visible, non-panel window → `.regular`; none → `.accessory`.
+/// The activation policy is derived from AppKit window notifications, not SwiftUI's `onDisappear`, which does
+/// not fire reliably when a window is closed and would leave the Dock icon behind (AGENTS.md pitfall 19).
+/// Any visible, non-panel window gives `.regular`; none gives `.accessory`.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// The single app model, shared by the main window and the menu bar extra. Owned here (not by the App struct)
+    /// because the AppKit-owned main window is created from `applicationDidFinishLaunching`.
+    let model = AppModel()
     private var observers: [NSObjectProtocol] = []
 
+    /// Whether macOS started the app as a login item ("Open at login" in Settings).
+    /// Read in applicationWillFinishLaunching, while the launch Apple event is current.
+    private var launchedAsLoginItem = false
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // The 'oapp' event of a login-item launch carries keyAEPropData = keyAELaunchedAsLogInItem.
+        // Four-char codes spelled out to avoid importing Carbon for three constants.
+        let openApplication: AEEventID = 0x6F61_7070  // 'oapp' kAEOpenApplication
+        let propertyData: AEKeyword = 0x7072_6474     // 'prdt' keyAEPropData
+        let loginItem: OSType = 0x6C67_6974           // 'lgit' keyAELaunchedAsLogInItem
+        if let event = NSAppleEventManager.shared().currentAppleEvent,
+           event.eventID == openApplication,
+           event.paramDescriptor(forKeyword: propertyData)?.enumCodeValue == loginItem {
+            launchedAsLoginItem = true
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        // CI: render every screen to PNG and exit (UISnapshotRenderer). The model is never started, so no daemon,
+        // USB or network access happens.
+        if let directory = UISnapshotRenderer.outputDirectory {
+            Task { await UISnapshotRenderer.run(to: directory) }
+            return
+        }
+        #endif
+        model.start()
+        let windowController = MainWindowController.install(model: model)
+        if launchedAsLoginItem {
+            // Start quietly in the menu bar; the window is one click away.
+            NSApp.setActivationPolicy(.accessory)
+            model.windowDidDisappear()
+        } else {
+            windowController.present()
+        }
+
         let center = NotificationCenter.default
         for name in [NSWindow.willCloseNotification, NSWindow.didBecomeKeyNotification,
                      NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] {
@@ -80,6 +105,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
+    /// Dock icon click or Finder double-click while the app is running. The main window is AppKit-owned, so
+    /// reopen events arrive here; reopen the window instead of doing nothing (menu-bar-only mode has no Dock
+    /// icon, but a Finder double-click still lands here).
+    func applicationShouldHandleReopen(_ sender: NSApplication,
+                                       hasVisibleWindows flag: Bool) -> Bool {
+        if !(MainWindowController.shared?.isVisible ?? true) {
+            MainWindowController.shared?.present()
+        }
+        return true
+    }
+
     static func updateActivationPolicy(excluding closing: NSWindow? = nil) {
         let hasAppWindow = NSApp.windows.contains { window in
             window !== closing && isAppWindow(window)
@@ -93,16 +129,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Real document-style windows, as opposed to the menu bar extra's panel,
-    /// the status item itself, popovers and alerts' sheets.
+    /// Real document-style windows, as opposed to the menu bar extra's panel, the status item itself, popovers
+    /// and alerts' sheets.
     private static func isAppWindow(_ window: NSWindow) -> Bool {
         !(window is NSPanel) && window.canBecomeMain
             && window.styleMask.contains(.titled)
     }
 }
 
-/// "About TetherKitNext", replaced so the panel carries the vendor credit and
-/// a link to its website.
+/// "About TetherKitNext", replaced so the panel carries the vendor credit and a link to its website.
 private struct AboutMenuItem: View {
     var model: AppModel
 
@@ -116,8 +151,8 @@ private struct AppMenuItems: View {
     var model: AppModel
 
     var body: some View {
-        // Read the revision so the whole group re-renders on a language switch
-        // (see docs/GUI-ARCHITECTURE.md, SwiftUI and global lookup tables).
+        // Read the revision so the whole group re-renders on a language switch (see docs/GUI-ARCHITECTURE.md,
+        // SwiftUI and global lookup tables).
         let _ = model.languageRevision
 
         Button(L(.menuCheckForUpdates)) {
@@ -155,39 +190,30 @@ struct LanguagePicker: View {
     }
 }
 
-private struct MainWindowRoot: View {
+/// View ▸ Use Simple View / Use Detailed View (⇧⌘L). Hidden until a layout has been chosen (setup assistant
+/// and chooser come first).
+private struct LayoutMenuItem: View {
     var model: AppModel
-    @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some View {
-        ContentView(model: model)
-            .frame(minWidth: Design.Window.minWidth, minHeight: Design.Window.minHeight)
-            .id(model.languageRevision)
-            .task {
-                model.start()
+        let _ = model.languageRevision
+        if let style = model.interfaceStyle, model.helperAvailability.isAvailable {
+            Button(L(style == .simple ? .menuUseFullView : .menuUseSimpleView)) {
+                model.setInterfaceStyle(style == .simple ? .full : .simple)
+                MainWindowController.shared?.present()
             }
-            .onAppear {
-                // SwiftUI resurrects the Window scene when a windowless app is
-                // activated (clicking the menu bar item does that). Only keep
-                // windows we asked for.
-                guard model.isWindowPresentationExpected() else {
-                    dismissWindow(id: WindowID.main)
-                    return
-                }
-                model.windowDidAppear()
-                AppDelegate.updateActivationPolicy()
-            }
-            .onDisappear {
-                model.windowDidDisappear()
-            }
+            .keyboardShortcut("l", modifiers: [.command, .shift])
+        }
     }
 }
 
-/// Opens (or brings forward) the main window from the menu bar.
-@MainActor
-func presentMainWindow(_ model: AppModel, _ openWindow: OpenWindowAction) {
-    model.expectWindowPresentation()
-    NSApp.setActivationPolicy(.regular)
-    openWindow(id: WindowID.main)
-    NSApp.activate()
+/// File ▸ Close (⌘W).
+private struct CloseWindowMenuItem: View {
+    var model: AppModel
+
+    var body: some View {
+        let _ = model.languageRevision
+        Button(L(.closeWindow)) { MainWindowController.shared?.closeFrontWindow() }
+            .keyboardShortcut("w")
+    }
 }

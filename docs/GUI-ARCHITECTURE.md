@@ -2,25 +2,23 @@
 
 This document records **what the TetherKitNext GUI implements, why it is structured that way, and which invariants must not be broken**.
 
-Companion reading: [GUI-SPIKE.md](GUI-SPIKE.md) documents the initial feasibility spike (especially the three approaches that were ruled out); this document describes the production architecture and its constraints. **Read both before modifying GUI or helper code.**
+Companion reading: [MACOS-NETWORKING-NOTES.md](MACOS-NETWORKING-NOTES.md) explains why `feth` needs `IPConfiguration` and a persistent `SCNetworkService` (no IOKit node, SCDynamicStore injection ignored) and records the commands that verify it. **Read both before modifying GUI, helper or network configuration code.**
 
-## 0. TetherKitNext Changes (Read First — Supersedes Legacy Install/Trust Sections Below)
+## 0. Changes from the Upstream Design (Read First)
 
-Sections 1–6 below preserve the historical design record from upstream. The following parts have changed in TetherKitNext:
+This section lists changes from the upstream design; the other sections describe the current app unless this section says otherwise.
 
 | Area | Upstream | Now |
 |---|---|---|
 | Daemon install | `AuthorizationExecuteWithPrivileges` (via `dlsym`) runs the helper with `--install`, which calls `setuid(0)` and runs `install-helper.sh` to copy files into `/Library/PrivilegedHelperTools` + `/Library/LaunchDaemons` | `SMAppService.daemon(plistName: "com.tetherkitnext.helperd.plist")`. `launchd` runs `Contents/MacOS/tetherkitnext-helper` **in place** from the signed bundle; the user approves it once in Login Items. No files are copied; `InstallerMode.swift` and `install-helper.sh` are gone |
-| Label / Mach service | `com.tetherkitnext.helper` | `com.tetherkitnext.helperd` (distinct label so it never collides with a still-loaded legacy job). The new daemon boots out and deletes the legacy install on first start (`LegacyHelper`) |
+| Label / Mach service | `com.tetherkit.helper` | `com.tetherkitnext.helperd` (distinct label so it never collides with a still-loaded legacy job). The new daemon boots out and deletes the legacy install on first start (`LegacyHelper`) |
 | Who may connect | Anyone; security relies only on per-call admin authorization | Team-signed builds: `setCodeSigningRequirement` on both ends (`CodeSigning.swift`, Team ID read from the running binary). Per-call authorization is kept as a second layer. Ad-hoc builds fall back to the authorization-only model |
 | Protocol revision | 3 | 5 (`SMAppService` daemon + `setCommandLineToolInstalled` + Touch ID empty-authorization support) |
 | Bundle layout | `Contents/Library/HelperTools/` payload | `MacOS/{TetherKitNext,tetherkitnext-cli,tetherkitnext-helper}`, `Frameworks/{libtetherkitnext.0,libusb-1.0.0}.dylib`, `Library/LaunchDaemons/com.tetherkitnext.helperd.plist`, `Resources/Licenses/` |
-| CLI on PATH | Homebrew formula | Daemon-managed symlink `/usr/local/bin/tetherkitnext-cli` → the CLI inside its own bundle (`CommandLineToolLink`) |
+| CLI on PATH | Installed separately | Daemon-managed symlink `/usr/local/bin/tetherkitnext-cli` → the CLI inside its own bundle (`CommandLineToolLink`) |
 | Architectures | arm64, Homebrew libusb | Universal (`arm64` + `x86_64`); libusb 1.0.30 built from a hash-pinned tarball (`scripts/build-libusb.sh`) |
-| Swift | tools 5.9, Swift 5 mode | tools 6.2, Swift 6 language mode |
 | Layout | Single dashboard under a 700 pt height budget | `NavigationSplitView`: Overview / Device / Network / Activity / Settings; Connect button in toolbar |
 | Dock icon | Activation policy set in SwiftUI `onDisappear` (not reliably called when a `Window` scene closes) | `AppDelegate` derives it from `NSWindow` notifications |
-| Finder alias | Created on launch (for Homebrew Cellar installs) | Removed |
 
 Constraints that still hold: UTF-8 boundary truncation in the C ABI, enum-order `static_assert`s, `.id(model.languageRevision)` for live language switching, and never blocking an XPC queue.
 
@@ -73,8 +71,10 @@ gui/
 │   ├── TetherKitNextIPC/                      Shared between App & helper: XPC protocol, models, auth, i18n
 │   ├── TetherKitNextCore/                     Swift wrapper over the C ABI
 │   ├── TetherKitNextHelper/                   Privileged helper daemon
-│   └── TetherKitNextApp/                      SwiftUI application
-├── Tests/TetherKitNextIPCTests/               Auth token lifetime, code signing, and i18n placeholder tests
+│   ├── TetherKitNextUIModel/                  Testable UI logic: sidebar panes, interface traffic sampling
+│   └── TetherKitNextApp/                      SwiftUI application (main window owned by MainWindowController)
+├── Tests/TetherKitNextIPCTests/               Localization, helper constants, authorization, code signing, rate formatting
+├── Tests/TetherKitNextUIModelTests/           Panes, interface traffic, link assessment, auto-connect policy, interface style, session failure
 ├── Resources/                                 App-Info.plist, LaunchDaemon plist, AppIcon
 └── Scripts/                                   GUI packaging and helper uninstallation scripts
 ```
@@ -159,6 +159,10 @@ Therefore, the App caches `AuthorizationToken` across operations for up to 5 min
 - **Throughput calculations divide byte deltas by the library's monotonic timestamp delta**, not the nominal UI timer interval.
 - **Fixed-size C `char` arrays import into Swift as tuples**; always decode them via `CInterop.swift` by scanning up to the first `NUL` or the buffer bound rather than `String(cString:)`.
 - **Adaptive polling**: 500 ms when a session is active/starting/stopping or the main window is visible; 2 seconds when idle in the background.
+- **The main window is an AppKit `NSWindow` (`MainWindowController`), not a SwiftUI `Window` scene.** With a `MenuBarExtra` present, SwiftUI recreated a closed `Window` scene whenever the windowless app was activated (clicking the menu bar item), so the old code had to dismiss "unexpected" windows after the fact. The only SwiftUI scene is now the `MenuBarExtra`, and app-wide `.commands` attach to it. Rules: create and present the window from `AppDelegate.applicationDidFinishLaunching`; reopen through `MainWindowController.shared?.present()` (menu bar panel, `applicationShouldHandleReopen`); closing only orders the window out (`isReleasedWhenClosed = false`); File ▸ Close (⌘W) is our own `CommandGroup` item, since SwiftUI provides none without a window scene; the `NSHostingController` uses `sceneBridgingOptions = [.toolbars, .title]` so `.toolbar` / `.navigationTitle` keep working, and `sizingOptions = [.minSize]` so pages with different intrinsic heights never resize the window.
+- **Persist UI state with `@AppStorage`, not `@SceneStorage`.** The main window has no SwiftUI scene to store into. The sidebar selection is stored as `Pane.rawValue` and read back through `Pane.resolveStored`, which drops values for hidden advanced pages.
+- **Local-link devices** (drones, controllers, goggles, gadget-mode boards): the overview's `LinkKindCard` renders `AppModel.linkAssessment`, which is recomputed every poll and never stored; addresses offered for such devices are session-only. Auto-configuration after Connect no longer raises alerts for DHCP timeouts. See [LOCAL-DEVICES.md](LOCAL-DEVICES.md).
+- **Advanced tools are opt-in** (`PreferenceKey.advancedToolsEnabled`, default off). Pages with `Pane.isAdvanced` appear in a separate "Advanced" sidebar section; see [ADVANCED-TOOLS.md](ADVANCED-TOOLS.md).
 
 ### 4.7b Interface Localization
 
@@ -176,21 +180,31 @@ Switching languages in `AppModel.applyLanguage` updates three places atomically:
 
 - **Always copy dylibs with `cp -a` rather than `install`** to preserve versioned symlinks (`libtetherkitnext.dylib` → `libtetherkitnext.0.dylib`).
 - **Always re-sign binaries after modifying Mach-O headers with `install_name_tool`**, otherwise macOS on Apple Silicon terminates the process with `Killed: 9` (`SIGKILL` due to invalid code signature).
+- **The app binary must be stamped with SDK ≥ 26 (`LC_BUILD_VERSION` `sdk`).** macOS 26+ picks the window chrome from that field, and a SwiftPM link can stamp the deployment target instead. `build-gui.sh` rewrites only `sdk` with `vtool` (using `xcrun --show-sdk-version`; `minos` stays 14.0) before `lipo`, and fails the build if the signed binary is still below 26. `swift run` binaries skip this and may show legacy chrome; that is expected. See [MACOS-27.md](MACOS-27.md).
 - **Bundle `libusb-1.0.0.dylib` inside `Contents/Frameworks/`** and sign it with the same identity so Hardened Runtime library validation succeeds.
 - **Strip build-directory `@rpath` entries** from release binaries so dyld always loads the bundled Frameworks rather than development paths on the build machine.
 
-### 4.9 In-App Privileged Helper Installation (`SMAppService` / Historical AEWP)
+### 4.9 In-App Privileged Helper Installation (`SMAppService`)
 
-> **Current (TetherKitNext 1.0+)**: `HelperInstaller.swift` manages the helper daemon via `SMAppService.daemon(plistName: "com.tetherkitnext.helperd.plist")` (see Section 0). Historical details below describe the earlier AEWP-based installer for reference.
+`HelperInstaller.swift` registers, restarts and removes the daemon with `SMAppService.daemon(plistName: "com.tetherkitnext.helperd.plist")` (see Section 0). Restart through `HelperInstaller.reregister()`, which waits for `launchd` to finish the transition (AGENTS.md pitfall 27). The installer based on `AuthorizationExecuteWithPrivileges` and a setuid trampoline was removed in 1.0.
 
-In the pre-1.0 AEWP design:
-- `AuthorizationExecuteWithPrivileges` (`dlsym`-resolved from `Security.framework`) executed a tiny C trampoline (`install-trampoline.c`) that promoted `euid=0` to real `uid/gid=0` via `setuid(0)` / `setgid(0)`, redirected `stderr` into `stdout` (`dup2`), and `exec`'d `install-helper.sh`.
-- Success was verified not via process exit code (which AEWP does not expose), but by reading `stdout` to `EOF` and then performing an XPC round-trip to confirm a matching helper version was reachable.
-- Uninstallation ran `--uninstall` → `uninstall-helper.sh` and confirmed XPC could no longer connect.
+### 4.9b Layouts and auto-connect (`SimpleView.swift`, `LayoutViews.swift`, `AutoConnectPolicy.swift`)
 
-### 4.10 Update Checker (`UpdateChecker.swift`)
+- `AppModel.interfaceStyle` (`InterfaceStylePreference`, UIModel) selects the window content: setup assistant → (new installs) `LayoutChooserView` with Simple preselected → `SimpleView` or the sidebar layout. Updated installs are migrated to `.full` and get `LayoutAnnouncementSheet` once.
+- `LayoutPreview` draws both layouts with shapes (follows dark mode and accent color, no per-language screenshots).
+- `MainWindowController.applyLayout(compact:animate:)` makes the simple window fixed-size and restores the detailed frame (persisted as `MainWindowFullFrame`).
+- Auto-connect: `NetworkPathWatcher` (NWPathMonitor, Wi-Fi/Ethernet only, `feth*` excluded) feeds `AutoConnectPolicy`, evaluated after every poll. See AGENTS.md pitfall 49.
 
-`UpdateChecker.swift` queries GitHub's `releases/latest` API and performs semantic version comparison against `CFBundleShortVersionString` in `Info.plist` (single-sourced from `CMakeLists.txt`). It is **intentionally check-only** (it opens the release page rather than self-replacing the `.app` bundle in place):
+### 4.10 Updates (`SoftwareUpdater.swift`, `UpdateChecker.swift`)
+
+**Self-update (Sparkle 2.10.1).** `SoftwareUpdater` wraps `SPUStandardUpdaterController` and is active only when Info.plist has `SUFeedURL` and `SUPublicEDKey`. `build-gui.sh` adds both when `TETHERKITNEXT_SPARKLE_PUBLIC_KEY` is set (the release workflow, from the `SPARKLE_ED_PUBLIC_KEY` repository variable). The feed is `releases/latest/download/appcast.xml`, written by `scripts/make-appcast.py` for stable releases only.
+- Always user-confirmed: `SUAllowsAutomaticUpdates` / `SUAutomaticallyUpdate` are off; scheduled checks show Sparkle's dialog. The Settings toggle drives `automaticallyChecksForUpdates`.
+- Trust: EdDSA signature checked before extraction (`SUVerifyUpdateBeforeExtraction`), plus Sparkle's same-Team-ID code-signing check. The release job runs `scripts/verify-sparkle-signature.swift` with the key embedded in the built app, so a secret/variable mismatch fails the release instead of every user's update.
+- `CFBundleVersion` is the release workflow's run number (Sparkle compares it). Never build a release from another workflow, whose run numbers are unrelated.
+- The daemon: `updaterWillRelaunchApplication` sets `restartHelperAfterUpdate`; after relaunch `AppModel.restartHelperAfterUpdateIfNeeded()` restarts it once its build differs and no session is running.
+- Packaging: `Sparkle.framework` is copied with `ditto` from `gui/.build/artifacts` and re-signed inside-out (Installer.xpc, Downloader.xpc with `--preserve-metadata=entitlements`, Autoupdate, Updater.app, the framework) before the app.
+
+**Check-only fallback.** Builds without the key (local, ad-hoc, CI) use `UpdateChecker.swift`, which queries GitHub's `releases/latest` API and performs semantic version comparison against `CFBundleShortVersionString` in `Info.plist` (single-sourced from `CMakeLists.txt`), opening the release page rather than replacing the app:
 
 - **Two entry points**: manual "Check for Updates…" in the application menu (presents a result dialog with the release page link), and an automatic background check at most once per 24 hours that quietly surfaces a non-intrusive badge when a newer release is available.
 - **Privacy**: only queries the public GitHub Releases API (`https://api.github.com/repos/AA-EION/TetherKitNext/releases/latest`) and fails silently when offline. Can be disabled completely via:
@@ -217,11 +231,10 @@ In the pre-1.0 AEWP design:
 | Orphan `feth` interface cleanup | `tk_cleanup_orphan_interfaces` |
 | Privileged helper daemon (`SMAppService`) + Team ID & authorization checks | `gui/Sources/TetherKitNextHelper` |
 | In-app helper registration / update / uninstallation | `gui/Sources/TetherKitNextApp/HelperInstaller.swift` |
-| Update checker (check-only, daily auto-check + manual menu item) | `gui/Sources/TetherKitNextApp/UpdateChecker.swift` |
-| Finder alias / `/Applications` placement check | `gui/Sources/TetherKitNextApp` |
+| Self-update (Sparkle) with a check-only fallback (daily auto-check + manual menu item) | `gui/Sources/TetherKitNextApp/UpdateChecker.swift` |
 | SwiftUI dashboard (Status, Devices, Network, Throughput, Activity log, Settings) | `gui/Sources/TetherKitNextApp` |
 | Live menu bar throughput indicator + background (menu-bar-only) mode | `gui/Sources/TetherKitNextApp/Views/MenuBarPanel.swift` |
-| Bilingual UI (Chinese / English, runtime-switchable across UI, C++ library, and helper) | `gui/Sources/TetherKitNextIPC/Localization.swift`, `tk_set_language` |
+| GUI in six languages (en, es, zh, ja, de, ko), C++ library and CLI in English and Chinese; runtime-switchable across UI, library and helper | `gui/Sources/TetherKitNextIPC/Localization.swift`, `tk_set_language` |
 
 ### Known Limitations
 
@@ -233,8 +246,8 @@ In the pre-1.0 AEWP design:
 | **Hotplug** | `Context::SupportsHotplug()` is available in the USB layer, while the GUI currently refreshes device enumeration every 2 seconds. |
 | **IPv6** | Network configuration in the GUI currently manages IPv4 (`DHCP` / static IPv4); IPv6 link-local works automatically via separate MAC addresses on `feth0` and `feth1`. |
 | **Single active session** | The helper daemon manages one active RNDIS session at a time. |
-| **App icon history** | Originally used the system default icon during initial spike; full `.icns` asset set added in commit #24 and updated for TetherKitNext 1.0 in commit #42. |
-| **Supported UI languages** | Chinese (`zh-Hans`) and English (`en`) are compiled into the binary tables (`Localization.swift` and `messages.def`). Adding a third language requires extending the `Language` enum and exhaustive `switch` / X-macro tables. |
+| **App icon** | Full `.icns` set (`gui/Resources/AppIcon.icns`). |
+| **Supported UI languages** | The GUI has six languages (`en`, `es`, `zh`, `ja`, `de`, `ko`), compiled into `LocalizedStrings.swift` with an exhaustive `switch`; `Localization.swift` defines the `Language` enum. The C++ library and CLI (`messages.def`) have only English and Chinese, and the other four fall back to English in the library (`Language.cValue`). Adding a language means extending the `Language` enum and every exhaustive table. |
 
 ---
 
@@ -258,7 +271,7 @@ During development, you can also build and run the SwiftPM package directly:
 ```bash
 export TETHERKITNEXT_LIB_DIR="$PWD/build/lib"
 swift build --package-path gui
-swift test  --package-path gui     # Runs TetherKitNextIPC unit tests
+swift test  --package-path gui     # Runs the TetherKitNextIPC and TetherKitNextUIModel tests
 ```
 
 To uninstall the helper daemon and clean up state from the terminal:
@@ -271,15 +284,14 @@ Troubleshooting quick reference:
 
 | Symptom | Where to Check First |
 |---|---|
-| UI stays on "Enable Background Component" | Check `launchctl print system/com.tetherkitnext.helperd` (or legacy `system/com.tetherkitnext.helper`) and ensure the app is in `/Applications` and enabled in *System Settings › General › Login Items & Extensions*. |
+| UI stays on "Enable Background Component" | Check `launchctl print system/com.tetherkitnext.helperd` (or legacy `system/com.tetherkit.helper`) and ensure the app is in `/Applications` and enabled in *System Settings › General › Login Items & Extensions*. |
 | Helper fails to start | Check `/var/log/tetherkitnext-helper.log` (or unified logging for `com.tetherkitnext.helperd`). |
 | Connection fails | Check the **Activity** log panel in the app (supports one-click copy). |
 | App still links against Homebrew `libusb` | Inspect `otool -L dist/TetherKitNext.app/Contents/Frameworks/libtetherkitnext.0.*.dylib`. |
 | Clicking "Connect" reports `errAuthorizationExternalizeNotAllowed (-60005)` | The App released `AuthorizationRef` prematurely before the helper finished `CreateFromExternalForm`; see Section 4.4 rule 4. |
 | UI shows "Background Component Needs Update" | The app and running helper have mismatched `protocolRevision` or `buildId`; click **Update Background Component** in the app. |
-| Clicking "Install Helper" reports missing payload | Running a bare `swift run` executable instead of the `.app` bundle assembled by `build-gui.sh`. |
 | Authorization prompt asks for password instead of Touch ID | `AuthorizationCopyRights` only supports password entry on ad-hoc builds; signed builds (1.1.0+) use `LAContext` for Touch ID (see Section 4.5). |
 | Re-plugging device and clicking "Connect" says session is already running | Running an older helper daemon that did not clear `failed`/`stopped` sessions; update/restart the background component. |
-| Double-clicking Finder icon does nothing in Menu Bar Only mode | Known trade-off when activation policy is `.accessory` (see `MainWindowRoot`); open the main window from the menu bar panel (`Open TetherKitNext`). |
+| Window chrome looks like an old app on macOS 26+ (small traffic lights) | The binary's `LC_BUILD_VERSION` `sdk` stamp is below 26. `build-gui.sh` rewrites and then checks it; verify with `otool -l …/MacOS/TetherKitNext \| grep -A4 LC_BUILD_VERSION`. |
 
 

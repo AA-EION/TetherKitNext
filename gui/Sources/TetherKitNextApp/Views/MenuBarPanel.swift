@@ -1,11 +1,12 @@
 import AppKit
 import SwiftUI
 import TetherKitNextIPC
+import TetherKitNextUIModel
 
 /// The resident label in the menu bar: status icon + real-time rate.
 ///
-/// The rate text is shown only while a session is running -- a string of "0K" when idle is just noise, and the icon itself already makes the
-/// state clear. Digits are monospaced, to avoid pushing other menu bar items on the right around when the rate jumps.
+/// The rate text is shown only while a session is running: "0K" when idle is just noise, and the icon already
+/// makes the state clear. Digits are monospaced so a changing rate does not push the other menu bar items around.
 struct MenuBarLabel: View {
     var model: AppModel
     @AppStorage(PreferenceKey.menuBarShowsSpeed) private var showsSpeed = true
@@ -14,8 +15,7 @@ struct MenuBarLabel: View {
         HStack(spacing: 2) {
             Image(systemName: Design.statusSymbol(for: model.status))
             if model.status.runState == .running, showsSpeed {
-                // Fully monospaced + fixed-width RateFormat: the status item
-                // keeps one width whatever the rate (upstream issue #1).
+                // Fully monospaced + fixed-width RateFormat: the status item keeps one width whatever the rate.
                 Text(speedText)
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
             }
@@ -28,13 +28,12 @@ struct MenuBarLabel: View {
     }
 }
 
-/// The small panel after clicking open a menu bar item.
+/// The small panel shown after clicking the menu bar item.
 ///
-/// Content is chosen by "what you need to know at a glance": status, rate, NIC and address, plus two actions
-/// (open the main window, quit). Configuration, charts and logs all stay in the main window -- the panel is not a second UI.
+/// Content is what you need to know at a glance: status, rate, interface and address, plus two actions (open
+/// the main window, quit). Configuration, charts and logs stay in the main window; the panel is not a second UI.
 struct MenuBarPanel: View {
     var model: AppModel
-    @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
 
     private var status: SessionStatus { model.status }
@@ -43,18 +42,11 @@ struct MenuBarPanel: View {
         VStack(alignment: .leading, spacing: Design.Spacing.small) {
             header
 
-            switch status.runState {
-            case .running:
+            if status.runState == .running {
                 runningDetails
-            case .failed:
-                if !status.fatalMessage.isEmpty {
-                    Text(status.fatalMessage)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                        .lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            default:
+            } else if let failure = model.lastFailure, !status.runState.isTransitional {
+                FailureBanner(failure: failure, style: .menuBar) { model.dismissFailure() }
+            } else {
                 idleHint
             }
 
@@ -66,10 +58,9 @@ struct MenuBarPanel: View {
         }
         .padding(Design.Spacing.medium)
         .frame(width: 280)
-        // Same reason as the main window: messages come from a global table lookup, and changing the language will not make any @Observable property
-        // "appear" to change, so an explicit identity is needed to force a rebuild. The panel itself refreshes with polling,
-        // and without this line the language would also catch up in the next period -- but when changing the language from the panel, the user is staring at
-        // this very panel, and lagging a beat would be taken as not having taken effect.
+        // Same reason as the main window: messages come from a global table that SwiftUI cannot observe, so an
+        // explicit identity forces a rebuild. The panel would catch up on the next poll anyway, but when the user
+        // changes the language from the panel they are looking at it, and a lag would read as "did not take effect".
         .id(model.languageRevision)
     }
 
@@ -78,7 +69,7 @@ struct MenuBarPanel: View {
             Circle()
                 .fill(Design.accent(for: status.runState))
                 .frame(width: 8, height: 8)
-            Text(Design.statusLabel(for: status))
+            Text(model.statusLabel)
                 .font(.headline)
             Spacer()
             if let duration = model.connectedDuration {
@@ -120,16 +111,17 @@ struct MenuBarPanel: View {
             HStack {
                 Button(L(.openMainWindow)) {
                     dismiss()
-                    presentMainWindow(model, openWindow)
+                    MainWindowController.shared?.present()
                 }
                 .secondaryActionButtonStyle()
                 .controlSize(.small)
 
                 Spacer()
 
-                // In menu-bar-only mode this panel is the sole entry point, and the language switch must be reachable here too --
-                // otherwise a user who cannot understand the UI would first have to know "go to the App menu" to change the language,
-                // and in this mode the App menu is visible only when the window is opened.
+                // In menu-bar-only mode this panel is the sole entry point, so the language switch must be reachable
+                // here
+                // too; otherwise a user who cannot read the UI would first have to know to go to the App menu, which is
+                // visible only when the window is open.
                 languageMenu
 
                 Button(L(.quit)) {
@@ -139,8 +131,8 @@ struct MenuBarPanel: View {
             }
 
             if status.runState == .running {
-                // The session belongs to the helper, and quitting the App does not affect it -- this must be said out loud,
-                // otherwise users would think "quit = disconnect" and not dare to click.
+                // The session belongs to the helper, and quitting the app does not affect it. Say so, or users would
+                // think "quit = disconnect" and not dare to click.
                 Text(L(.quitTooltip))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
@@ -149,7 +141,7 @@ struct MenuBarPanel: View {
         }
     }
 
-    /// The language switch. Options are written as native-language names and are not translated with the UI language -- see the explanation of LanguageMenu.
+    /// The language switch. Options are written as native-language names and are not translated; see LanguageMenu.
     private var languageMenu: some View {
         Menu {
             LanguagePicker(model: model)
@@ -157,11 +149,14 @@ struct MenuBarPanel: View {
                 .labelsHidden()
         } label: {
             Image(systemName: "globe")
+                .frame(minWidth: 24, minHeight: 24)
+                .contentShape(Rectangle())
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
         .help(L(.languageLabel))
+        .accessibilityLabel(L(.languageMenuTitle))
     }
 
     private func speedRow(symbol: String, caption: String, bitsPerSecond: Double,

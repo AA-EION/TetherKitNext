@@ -21,15 +21,13 @@ public struct TetherKitNextError: LocalizedError, Sendable {
 
     public var errorDescription: String? { message }
 
-    /// Whether it is "missing permission" -- the UI uses it to decide whether to pop up authorization or report an error.
-    public var isPermissionDenied: Bool { result == TK_ERR_PERMISSION.rawValue }
-
     init(result: Int32, error: tk_error_t) {
         self.result = result
         self.domain = Domain(rawValue: error.domain) ?? .generic
         self.code = error.code
         let text = String(fixedCArray: error.message)
-        // On the argument-validation failure branches the C side does not necessarily fill in a message (such as a plain null-pointer check),
+        // On the argument-validation failure branches the C side does not necessarily fill in a message (such as a
+        // plain null-pointer check),
         // and in that case giving a fallback sentence is better than showing an empty error box on the UI.
         self.message = text.isEmpty ? L(.libraryGenericFailure, Int(result)) : text
     }

@@ -4,19 +4,18 @@ import XCTest
 
 /// Consistency check of the message table.
 ///
-/// * The sole reason these cases exist *
+/// Why these cases exist: `L(...)` goes through `String(format:)`, and the format string comes from a runtime
+/// table lookup that the compiler cannot check. When the placeholders of two languages do not match,
+/// `String(format:)` reports no error: it reads an argument by the type the format claims. `%@` meeting an
+/// integer dereferences the integer as a pointer and crashes; `%ld` meeting a string prints an address. Both
+/// are "translation written wrong, blows up at runtime on the user's machine", and one language can be fine
+/// while another crashes.
 ///
-///   `L(...)` goes through `String(format:)`, and the format string comes from a runtime table lookup -- the compiler cannot manage it.
-///   When the placeholders of the two languages do not match, `String(format:)` **does not report an error**: it quietly interprets
-///   an argument that is not of that type at all by the type it reads. `%@` meeting an integer dereferences the integer
-///   as a pointer and crashes directly; `%ld` meeting a string prints an address. Both are
-///   "translation written wrong -> blows up at runtime on the user's machine", and moreover the Chinese version is fine while the English version blows up.
-///
-///   So this safeguard must be made up here. `L10nKey` is CaseIterable, so newly added messages
-///   are covered automatically, with no manual registration.
+/// So this safeguard lives here. `L10nKey` is CaseIterable, so new messages are covered automatically.
 final class LocalizationTests: XCTestCase {
 
-    /// One replacement field: the position (the number of an explicit `%1$`, or by order of appearance if implicit) + the conversion type.
+    /// One replacement field: the position (the number of an explicit `%1$`, or by order of appearance if implicit) +
+    /// the conversion type.
     private struct Placeholder: Equatable, CustomStringConvertible {
         let position: Int
         let conversion: String
@@ -26,8 +25,8 @@ final class LocalizationTests: XCTestCase {
 
     /// Parses a printf-style format string.
     ///
-    /// Covers only the subset this table really uses: `%@`, `%ld`, `%lx`, `%f` and their forms with width/precision/position,
-    /// plus the `%%` escape.
+    /// Covers only the subset this table really uses: `%@`, `%ld`, `%lx`, `%f` and their forms with
+    /// width/precision/position, plus the `%%` escape.
     private func placeholders(in text: String) -> [Placeholder] {
         var result: [Placeholder] = []
         var automatic = 0
@@ -59,7 +58,7 @@ final class LocalizationTests: XCTestCase {
                 index = lookahead + 1
             }
 
-            // Flags, width, precision -- all skipped, since they do not affect the argument type.
+            // Flags, width, precision: all skipped, since they do not affect the argument type.
             while index < characters.count,
                   "0123456789.-+ #'".contains(characters[index]) {
                 index += 1
@@ -105,8 +104,8 @@ final class LocalizationTests: XCTestCase {
                     """)
             }
 
-            // Positions must be consecutive 1...n. With a gap String(format:) can still render,
-            // but that means some argument is ignored by languages at once, which is almost always a mistake.
+            // Positions must be consecutive 1...n. With a gap String(format:) can still render, but that means some
+            // argument is ignored by a language, which is almost always a mistake.
             for (offset, placeholder) in englishPlaceholders.enumerated() {
                 XCTAssertEqual(placeholder.position, offset + 1,
                                "\(key.rawValue) placeholder numbering is not consecutive: \(englishPlaceholders)")
@@ -114,7 +113,8 @@ final class LocalizationTests: XCTestCase {
         }
     }
 
-    /// Integers are always `%ld`: `%d` takes only the low 32 bits of a 64-bit argument, and the Swift side passes `Int`.
+    /// Integers are always `%ld`: `%d` takes only the low 32 bits of a 64-bit argument, and the Swift side passes
+    /// `Int`.
     func testIntegerPlaceholdersUseLongModifier() {
         for key in L10nKey.allCases {
             for language in Language.allCases {
@@ -190,8 +190,8 @@ final class LocalizationTests: XCTestCase {
         XCTAssertTrue(failure.hasSuffix("File exists"), failure)
     }
 
-    /// The language tags are aligned with the C ABI's `tk_language_t` -- if misaligned the GUI would be in one language and
-    /// the library logs in another, with no error whatsoever.
+    /// The language tags are aligned with the C ABI's `tk_language_t`; if misaligned the GUI would be in one
+    /// language and the library logs in another, with no error.
     func testCValueMatchesCABI() {
         XCTAssertEqual(Language.english.cValue, 0)
         XCTAssertEqual(Language.spanish.cValue, 0)
@@ -201,7 +201,7 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(Language.korean.cValue, 0)
     }
 
-    /// The options in the language menu are always written as native-language names and are not translated with the UI language.
+    /// The options in the language menu are always native-language names and are not translated with the UI language.
     func testLanguageNamesAreNotTranslated() {
         for language in Language.allCases {
             XCTAssertEqual(L10nKey.languageEnglish.translation(for: language), "English")

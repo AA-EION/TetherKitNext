@@ -4,22 +4,29 @@ import TetherKitNextIPC
 
 /// Throughput and counters.
 ///
-/// The chart deliberately draws only **rates** and not cumulative amounts: a cumulative curve rises monotonically forever and reveals nothing;
-/// while a rate shows stalls, jitter and rate limiting at a glance. Cumulative amounts go in the metric cells below, readable when needed.
+/// The chart draws only rates, not cumulative amounts: a cumulative curve rises monotonically forever and
+/// reveals nothing, while a rate shows stalls, jitter and rate limiting at a glance. Cumulative amounts go in
+/// the metric cells below, readable when needed.
 struct ThroughputCard: View {
     @Bindable var model: AppModel
 
     private var hasData: Bool { !model.throughputHistory.isEmpty }
+    /// Zero rates and totals before a session are noise: only the placeholder is shown.
+    private var isRunning: Bool { model.status.runState == .running }
 
     var body: some View {
         Card(title: L(.throughputSectionTitle), systemImage: "chart.line.uptrend.xyaxis", accessory: AnyView(liveBadge)) {
             VStack(alignment: .leading, spacing: Design.Spacing.medium) {
-                rateRow
-                chart
-                Divider()
-                counterRow
-                if hasDrops {
-                    dropHint
+                if isRunning {
+                    rateRow
+                    chart
+                    Divider()
+                    counterRow
+                    if hasDrops {
+                        dropHint
+                    }
+                } else {
+                    placeholder
                 }
             }
         }
@@ -32,8 +39,8 @@ struct ThroughputCard: View {
         }
     }
 
-    // The four rate cells are arranged 2x2 rather than in one row: this card now lives in a half column, and four cells in a row would squeeze
-    // descriptions like "Download (device -> this machine)" into truncation.
+    // The four rate cells are arranged 2x2 rather than in one row: this card is placed in a half column, and
+    // four cells in a row would truncate descriptions like "Download (device → this Mac)".
     private var rateRow: some View {
         Grid(alignment: .leading,
              horizontalSpacing: Design.Spacing.medium,
@@ -94,19 +101,26 @@ struct ThroughputCard: View {
                     }
                 }
             }
-            // The horizontal axis draws no ticks: this is a rolling "last 60 seconds" curve, specific moments are meaningless,
-            // and drawing them would only take up the plotting area that is not tall to begin with.
+            // The horizontal axis draws no ticks: this is a rolling "last 60 seconds" curve, so specific moments are
+            // meaningless, and ticks would only take plotting area that is not tall to begin with.
             .chartXAxis(.hidden)
+            // A new sample arrives every 500 ms; never interpolate the curve between them (an inherited animation
+            // would re-run it on every poll).
+            .animation(nil, value: model.throughputHistory)
             .frame(height: 120)
         } else {
-            RoundedRectangle(cornerRadius: Design.Radius.control)
-                .fill(.quaternary.opacity(0.35))
-                .frame(height: 120)
-                .overlay(
-                    Text(L(model.status.runState == .running ? .throughputCollecting : .throughputPlaceholder))
-                        .font(.callout)
-                        .foregroundStyle(.secondary))
+            placeholder
         }
+    }
+
+    private var placeholder: some View {
+        RoundedRectangle(cornerRadius: Design.Radius.control)
+            .fill(.quaternary.opacity(0.35))
+            .frame(height: 120)
+            .overlay(
+                Text(L(isRunning ? .throughputCollecting : .throughputPlaceholder))
+                    .font(.callout)
+                    .foregroundStyle(.secondary))
     }
 
     private var counterRow: some View {
@@ -125,9 +139,9 @@ struct ThroughputCard: View {
 
     /// Packet loss hint.
     ///
-    /// The four numbers are listed separately rather than merged into one "loss rate": they point to completely different bottlenecks --
-    /// queue full means the downstream cannot write fast enough, kernel drops mean we read too slowly, and backpressure means the USB side cannot send.
-    /// After merging, one could no longer tell which parameter to tune.
+    /// The four numbers are listed separately rather than merged into one "loss rate" because they point to
+    /// different bottlenecks: queue full means the downstream cannot write fast enough, kernel drops mean we read
+    /// too slowly, and backpressure means the USB side cannot send. Merged, one could not tell which to tune.
     private var dropHint: some View {
         HStack(spacing: Design.Spacing.medium) {
             MetricTile(caption: L(.downstreamDropped), value: Format.count(model.status.rxDropped), tint: .orange)

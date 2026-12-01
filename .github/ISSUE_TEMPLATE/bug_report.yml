@@ -1,0 +1,59 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. For a **security** problem, please use the repository's
+        **Security › Report a vulnerability** instead (see SECURITY.md).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Plug in the phone and turn on USB tethering
+        2. Click Connect
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: TetherKitNext version
+      description: Settings › Updates shows it.
+      placeholder: "1.3.0"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac
+      placeholder: "macOS 26.1, MacBook Air M3"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Phone or device
+      placeholder: "Pixel 8, Android 16 (USB tethering)"
+    validations:
+      required: true
+  - type: dropdown
+    id: layout
+    attributes:
+      label: Layout
+      options: [Simple, Detailed, "Not sure / setup screen"]
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Detailed layout › Activity › copy the log (remove anything private).
+      render: text

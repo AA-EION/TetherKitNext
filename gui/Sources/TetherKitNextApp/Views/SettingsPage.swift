@@ -3,13 +3,21 @@ import ServiceManagement
 import SwiftUI
 import TetherKitNextCore
 import TetherKitNextIPC
+import TetherKitNextUIModel
 
 /// Preference keys shared between views.
 enum PreferenceKey {
-    /// Show live rates next to the menu bar icon (upstream issue #1).
+    /// Show live rates next to the menu bar icon.
     static let menuBarShowsSpeed = "menuBarShowsSpeed"
     /// Existing key: `defaults write com.tetherkitnext.app updateCheckDisabled -bool YES`.
     static let updateCheckDisabled = "updateCheckDisabled"
+    /// Opt-in "Advanced" sidebar section (network diagnostics). Off by default
+    /// so everyday users only ever see the tethering flow.
+    static let advancedToolsEnabled = "advancedToolsEnabled"
+    /// Interfaces page: also list interfaces that are down or have no address.
+    static let interfacesShowInactive = "interfacesShowInactive"
+    /// Last selected sidebar page (`Pane.rawValue`).
+    static let selectedPane = "selectedPane"
 }
 
 /// Everything about the app itself, gathered in one place instead of
@@ -22,6 +30,7 @@ struct SettingsPage: View {
     @AppStorage(PreferenceKey.menuBarShowsSpeed) private var menuBarShowsSpeed = true
     @AppStorage(PreferenceKey.updateCheckDisabled) private var updateCheckDisabled = false
     @AppStorage(AppModel.autoConfigureNetworkKey) private var autoConfigureNetwork = true
+    @AppStorage(PreferenceKey.advancedToolsEnabled) private var advancedToolsEnabled = false
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var showingLicenses = false
     @State private var copiedPayPal = false
@@ -29,6 +38,7 @@ struct SettingsPage: View {
     var body: some View {
         Form {
             backgroundSection
+            layoutSection
             commandLineSection
             generalSection
             updatesSection
@@ -65,8 +75,15 @@ struct SettingsPage: View {
                     .disabled(model.isBusy)
                     .help(L(.updateHelperDetail))
                 Spacer()
+            }
+
+            // Its own row, away from the routine restart: this one removes the
+            // component (and stops a running session).
+            HStack {
+                Spacer()
                 Button(L(.uninstallHelperMenuItem), role: .destructive,
                        action: requestHelperUninstall)
+                    .foregroundStyle(.red)
                     .disabled(model.isBusy)
             }
         }
@@ -123,9 +140,22 @@ struct SettingsPage: View {
 
     // MARK: General
 
+    private var layoutSection: some View {
+        Section(L(.settingsLayoutSection)) {
+            LayoutChoiceCards(selection: model.interfaceStyle,
+                              onSelect: { model.setInterfaceStyle($0) }, compact: true)
+                .frame(maxWidth: 420)
+        }
+    }
+
     private var generalSection: some View {
         Section(L(.settingsGeneralSection)) {
             LanguagePicker(model: model)
+            Toggle(isOn: $model.autoConnectEnabled) {
+                Text(L(.autoConnectToggle))
+                Text(L(.autoConnectHelp))
+            }
+            .help(L(.autoConnectHelpDetail))
             Toggle(isOn: $autoConfigureNetwork) {
                 Text(L(.autoConfigureNetwork))
                 Text(L(.autoConfigureNetworkHelp))
@@ -135,11 +165,19 @@ struct SettingsPage: View {
                 .onChange(of: launchAtLogin) { _, enabled in
                     setLaunchAtLogin(enabled)
                 }
+            Toggle(isOn: $advancedToolsEnabled) {
+                Text(L(.settingsAdvancedTools))
+                Text(L(.settingsAdvancedToolsHelp))
+            }
         }
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {
         let service = SMAppService.mainApp
+        // Writing `launchAtLogin` back below re-fires onChange; when it already matches the
+        // service, stop here, or a failed register() would be followed by a pointless
+        // unregister() whose error overwrites the first, useful one.
+        guard enabled != (service.status == .enabled) else { return }
         do {
             if enabled {
                 try service.register()
@@ -160,12 +198,19 @@ struct SettingsPage: View {
     private var updatesSection: some View {
         Section(L(.settingsUpdatesSection)) {
             Toggle(L(.autoCheckUpdates), isOn: Binding(get: { !updateCheckDisabled },
-                                                        set: { updateCheckDisabled = !$0 }))
+                                                        set: {
+                                                            updateCheckDisabled = !$0
+                                                            SoftwareUpdater.shared.setAutomaticallyChecks($0)
+                                                        }))
             LabeledContent {
                 HStack {
                     if let update = model.availableUpdate {
                         Button(L(.helperUpdateBadge, update.version)) {
-                            model.updateCheckResult = .updateAvailable(update)
+                            if SoftwareUpdater.shared.isAvailable {
+                                SoftwareUpdater.shared.checkForUpdates()
+                            } else {
+                                model.updateCheckResult = .updateAvailable(update)
+                            }
                         }
                         .buttonStyle(.link)
                     }

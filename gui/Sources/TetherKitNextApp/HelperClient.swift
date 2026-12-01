@@ -1,22 +1,22 @@
 import Foundation
 import TetherKitNextIPC
 
-/// The client that communicates with tetherkitnext-helper.
+/// The client that communicates with the helper daemon.
 ///
-/// Wraps "reply-block based XPC" into async/await. It looks trivial, but there is one place that needs care:
-/// NSXPCConnection's error-handling block and the method's reply block **may both be called** (for example the request has already been
-/// sent and the connection then drops), and a CheckedContinuation resumed twice is a direct crash.
-/// So every call is wrapped in a ContinuationGuard, guaranteeing it is fulfilled only once.
-/// `@unchecked Sendable`: the cached connection is guarded by `connectionLock`;
-/// everything else is immutable. AppModel (main actor) awaits these calls
-/// while XPC replies arrive on XPC's own queues.
+/// Wraps reply-block based XPC in async/await. One place needs care: NSXPCConnection's error-handling block
+/// and the method's reply block may both be called (for example the request was sent and the connection then
+/// drops), and a CheckedContinuation resumed twice crashes. Every call is therefore wrapped in a
+/// ContinuationGuard so it is fulfilled only once.
+/// `@unchecked Sendable`: the cached connection is guarded by `connectionLock` and everything else is
+/// immutable. AppModel (main actor) awaits these calls while XPC replies arrive on XPC's own queues.
 final class HelperClient: @unchecked Sendable {
     enum Failure: LocalizedError {
-        /// Cannot connect -- the most common reason is that the helper is not installed yet.
+        /// Cannot connect; the most common reason is that the helper is not registered yet.
         case unreachable(String)
         /// The helper explicitly returned an error.
         case helper(String)
-        /// The helper's authorization verification did not pass -- most likely the credential expired, and popping up the dialog again is enough.
+        /// The helper's authorization verification did not pass, most likely because the credential expired and showing
+        /// the dialog again is enough.
         case authorizationRejected(String)
         /// The reply cannot be decoded (the versions on the two ends are inconsistent).
         case malformedResponse
@@ -32,11 +32,6 @@ final class HelperClient: @unchecked Sendable {
             }
         }
 
-        var isUnreachable: Bool {
-            if case .unreachable = self { return true }
-            return false
-        }
-
         /// Whether it is worth "fetching the authorization again and retrying".
         var isAuthorizationProblem: Bool {
             if case .authorizationRejected = self { return true }
@@ -46,8 +41,8 @@ final class HelperClient: @unchecked Sendable {
 
     /// Guarantees a continuation is fulfilled only once.
     ///
-    /// It is possible for XPC's error block and reply block to both be called, and resuming twice crashes --
-    /// this pitfall appears only in timing like "the connection drops after the request is sent", and is hard to hit through tests.
+    /// XPC's error block and reply block can both be called, and resuming twice crashes. It only happens when the
+    /// connection drops after a request was sent, which tests rarely hit.
     private final class ContinuationGuard<T: Sendable>: @unchecked Sendable {
         private let lock = NSLock()
         private var continuation: CheckedContinuation<T, Error>?
@@ -88,19 +83,37 @@ final class HelperClient: @unchecked Sendable {
             let created = NSXPCConnection(machServiceName: HelperConstants.machServiceName,
                                           options: .privileged)
             created.remoteObjectInterface = NSXPCInterface(with: TetherKitNextHelperProtocol.self)
-            // Release builds only talk to the daemon signed by our own team, so
-            // a look-alike service registered under our name is refused.
+            // Release builds only talk to the daemon signed by our own team, so a look-alike service registered under
+            // our name is refused.
             if let requirement = CodeSigning.daemonRequirement {
                 created.setCodeSigningRequirement(requirement)
             }
 
-            // After the connection drops the cache must be discarded, otherwise later calls would keep hitting a dead connection,
-            // showing up as "the helper is clearly installed but can never be connected to".
-            let invalidate: @Sendable () -> Void = { [weak self] in
-                self?.connectionLock.withLock { self?.cachedConnection = nil }
+            // After the connection drops the cache must be discarded, otherwise later calls keep hitting a dead
+            // connection ("the helper is clearly registered but can never be connected to").
+            //
+            // Only drop the cache if it still holds this connection: a late handler from an older connection must not
+            // discard the newer one that replaced it. On interruption the discarded connection is invalidated too, so
+            // it is not left resumed.
+            //
+            // NSXPCConnection is not Sendable, so the handler identifies its connection by ObjectIdentifier. That is
+            // sound here: while the cache holds the connection it is alive, so the identifier cannot have been reused
+            // by another object.
+            let createdID = ObjectIdentifier(created)
+            let discard: @Sendable (Bool) -> Void = { [weak self] invalidateIt in
+                guard let self else { return }
+                let discarded = self.connectionLock.withLock { () -> NSXPCConnection? in
+                    guard let cached = self.cachedConnection,
+                          ObjectIdentifier(cached) == createdID else { return nil }
+                    self.cachedConnection = nil
+                    return cached
+                }
+                if invalidateIt {
+                    discarded?.invalidate()
+                }
             }
-            created.invalidationHandler = invalidate
-            created.interruptionHandler = invalidate
+            created.invalidationHandler = { discard(false) }
+            created.interruptionHandler = { discard(true) }
 
             created.resume()
             cachedConnection = created
@@ -108,12 +121,18 @@ final class HelperClient: @unchecked Sendable {
         }
     }
 
-    /// Makes one call. `body` gets the proxy and the guard, and is responsible for issuing the request and fulfilling the result.
+    /// Makes one call. `body` gets the proxy and the guard, issues the request and fulfills the result.
     private func invoke<T: Sendable>(
         _ body: @escaping (TetherKitNextHelperProtocol, ContinuationGuard<T>) -> Void
     ) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in
             let guarded = ContinuationGuard(continuation)
+            // A daemon that accepts a call but never replies (e.g. stuck behind a blocked SystemConfiguration lock)
+            // would otherwise leave the continuation pending forever, and with it AppModel.isBusy and the polling
+            // loop. The guard makes a late reply after the timeout harmless.
+            DispatchQueue.global().asyncAfter(deadline: .now() + HelperConstants.requestTimeout) {
+                guarded.resume(throwing: Failure.unreachable(L(.helperRequestTimedOut)))
+            }
             let proxy = connection().remoteObjectProxyWithErrorHandler { error in
                 guarded.resume(throwing: Failure.unreachable(error.localizedDescription))
             }
@@ -192,9 +211,9 @@ final class HelperClient: @unchecked Sendable {
         }
     }
 
-    /// Tells the helper the UI language. **Failures are swallowed silently** -- the language failing to sync only means the log card
-    /// mixes in another language, and it should not pop the "cannot connect to helper" error to the user (in the normal startup
-    /// order the helper may not be installed yet).
+    /// Tells the helper the UI language. Failures are swallowed: a language that fails to sync only means the
+    /// log card mixes in another language, and it should not show "cannot connect to helper" (in the normal
+    /// startup order the helper may not be registered yet).
     func setLanguage(_ language: Language) async {
         _ = try? await invoke { proxy, guarded in
             proxy.setLanguage(language.rawValue) { guarded.resume(returning: ()) }

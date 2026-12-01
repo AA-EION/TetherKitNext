@@ -3,21 +3,18 @@ import TetherKitNextIPC
 
 /// Checks GitHub Releases for a newer version.
 ///
-/// * Only "check + guide", never automatically download and replace *
-///   This project is distributed without a certificate (ad-hoc signing). Self-updating (the Sparkle kind) has to download a new .app to replace
-///   itself, the download carries quarantine, and the replaced App would be blocked dead by Gatekeeper --
-///   the same wall as why Cask cannot be used. The real update channels are `brew upgrade` or a source rebuild,
-///   and the App is only responsible for discovering the new version and putting the command within the user's reach.
+/// This is the check-only fallback. Release builds update through Sparkle (SoftwareUpdater.swift); builds
+/// without a Sparkle public key (local, ad-hoc, CI) use this instead, which only finds the new version and
+/// links to its release page. In both cases it feeds the "new version" badge in Settings.
 ///
-/// * Privacy *
-///   Only GitHub's public REST API (releases/latest) is requested, carrying no local machine information.
-///   The automatic check runs at most once a day and fails silently;
-///   `defaults write com.tetherkitnext.app updateCheckDisabled -bool YES` turns it off completely.
+/// Privacy: only GitHub's public REST API (releases/latest) is requested, with no local machine information.
+/// The automatic check runs at most once a day and fails silently;
+/// `defaults write com.tetherkitnext.app updateCheckDisabled -bool YES` turns it off completely.
 enum UpdateChecker {
     struct Release: Equatable, Sendable {
         /// The version number with the v prefix removed, such as "0.2.0".
         let version: String
-        /// The Release page, guiding the user to read the release notes / download.
+        /// The release page, guiding the user to the release notes / download.
         let pageURL: URL
     }
 
@@ -38,13 +35,13 @@ enum UpdateChecker {
         }
     }
 
-    /// The current App's version number, from Info.plist (injected by build-gui.sh from CMakeLists).
-    /// The bare executable of `swift run` has no bundle, so it returns nil -- development builds do no checking.
+    /// The current app's version number, from Info.plist (injected by build-gui.sh from CMakeLists).
+    /// The bare executable of `swift run` has no bundle, so it returns nil and development builds do no checking.
     static var currentVersion: String? {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
     }
 
-    /// Gets the latest release. 404 = never released; any other non-200 is treated as failure.
+    /// Gets the latest release. 404 means never released; any other non-200 is treated as a failure.
     static func fetchLatestRelease() async throws -> Release {
         var request = URLRequest(url: endpoint)
         request.timeoutInterval = 10
@@ -56,15 +53,16 @@ enum UpdateChecker {
         guard http.statusCode == 200 else { throw Failure.badStatus(http.statusCode) }
 
         let payload = try JSONDecoder().decode(Payload.self, from: data)
-        // The URL is opened with NSWorkspace, so never trust the response to
-        // pick the scheme or host (file://, custom URL schemes, look-alikes).
+        // The URL is opened with NSWorkspace, so never trust the response to pick the scheme or host (file://,
+        // custom URL schemes, look-alikes).
         guard let pageURL = URL(string: payload.htmlURL), pageURL.scheme == "https",
               pageURL.host == "github.com" else { throw Failure.malformedPayload }
         return Release(version: normalize(payload.tagName), pageURL: pageURL)
     }
 
-    /// Whether candidate is newer than current. Compared segment by segment numerically, with missing segments as 0 and non-numeric segments as 0 --
-    /// if it cannot be parsed, better to judge "not newer" than to pop up an update hint for a malformed tag.
+    /// Whether candidate is newer than current. Compared segment by segment numerically, with missing and
+    /// non-numeric segments as 0. If it cannot be parsed, "not newer" is better than an update hint for a malformed
+    /// tag.
     static func isNewer(_ candidate: String, than current: String) -> Bool {
         let lhs = components(of: candidate)
         let rhs = components(of: current)
@@ -78,9 +76,8 @@ enum UpdateChecker {
 
     // MARK: - Implementation
 
-    /// `owner/repo` whose GitHub releases carry the DMGs. Read from the
-    /// `TetherKitNextUpdateRepository` Info.plist key so a fork publishes to (and
-    /// checks) its own releases without code changes.
+    /// `owner/repo` whose GitHub releases carry the DMGs. Read from the `TetherKitNextUpdateRepository` Info.plist
+    /// key so a fork publishes to (and checks) its own releases without code changes.
     static var repository: String {
         let configured = Bundle.main.object(forInfoDictionaryKey: "TetherKitNextUpdateRepository")
             as? String

@@ -14,8 +14,9 @@ namespace {
 
 /// Constructs an error carrying the name of an RNDIS status code.
 ///
-/// The mapping from status codes to names exists in only one place, protocol.cc (tk_common does not know RNDIS),
-/// so the name is spliced directly into the context string here, and Error itself keeps only the raw numeric value.
+/// The mapping from status codes to names exists in only one place, protocol.cc (tk_common does not
+/// know RNDIS), so the name is spliced directly into the context string here, and Error itself
+/// keeps only the raw numeric value.
 Error MakeStatusError(std::uint32_t status, std::string_view what) {
   const std::string_view name = StatusName(status);
   if (name.empty()) {
@@ -69,9 +70,11 @@ void WriteHeader(std::span<std::byte> buffer, MessageType type, std::uint32_t me
   StoreLe32(buffer.data() + kMessageLengthOffset, message_length);
 }
 
-/// Parses an embedded buffer described by an "offset + length", with the base point being message start + 8.
+/// Parses an embedded buffer described by an "offset + length", with the base point being message
+/// start + 8.
 ///
-/// Returns a view pointing into `buffer`. Returns an error when the offset or length is out of bounds.
+/// Returns a view pointing into `buffer`. Returns an error when the offset or length is out of
+/// bounds.
 Result<std::span<const std::byte>> ResolveInlineBuffer(std::span<const std::byte> buffer,
                                                        std::uint32_t message_length,
                                                        std::uint32_t relative_offset,
@@ -159,12 +162,12 @@ Result<InitializeComplete> DecodeInitializeComplete(std::span<const std::byte> b
 Result<NegotiatedParameters> Negotiate(const InitializeComplete& complete,
                                        std::uint32_t requested_mtu,
                                        std::uint32_t host_transfer_size_limit) {
-  // ---- The medium must be Ethernet ----
+  // The medium must be Ethernet
   if (complete.medium != ToRaw(Medium::kEthernet)) {
     return std::unexpected(Error::Generic(Tr(Msg::kRndisUnsupportedMedium, complete.medium)));
   }
 
-  // ---- Connection-oriented devices are not supported ----
+  // Connection-oriented devices are not supported
   const bool connectionless =
       (complete.device_flags & static_cast<std::uint32_t>(DeviceFlags::kConnectionless)) != 0;
   const bool connection_oriented =
@@ -177,7 +180,7 @@ Result<NegotiatedParameters> Negotiate(const InitializeComplete& complete,
     TETHERKITNEXT_WARN_TR(Msg::kRndisNoConnectionlessFlag, complete.device_flags);
   }
 
-  // ---- Version ----
+  // Version
   if (complete.major_version != kMajorVersion) {
     return std::unexpected(Error::Generic(
         Tr(Msg::kRndisUnsupportedMajorVersion, complete.major_version, kMajorVersion)));
@@ -186,12 +189,12 @@ Result<NegotiatedParameters> Negotiate(const InitializeComplete& complete,
   NegotiatedParameters params;
   params.connectionless = true;
 
-  // ---- MaxPacketsPerMessage: treat 0 as 1 ----
-  // Mainline Linux gadget reports 1; Android kernels with the Qualcomm uplink aggregation patch report 3 or more.
+  // MaxPacketsPerMessage: treat 0 as 1 Mainline Linux gadget reports 1; Android kernels with the
+  // Qualcomm uplink aggregation patch report 3 or more.
   params.max_packets_per_message = std::max<std::uint32_t>(1, complete.max_packets_per_message);
 
-  // ---- PacketAlignmentFactor: clamp to 7 ----
-  // Exceeding 7 is a protocol violation. Without clamping, 1u << factor would overflow or produce an absurd padding length.
+  // PacketAlignmentFactor: clamp to 7 Exceeding 7 is a protocol violation. Without clamping, 1u <<
+  // factor would overflow or produce an absurd padding length.
   std::uint32_t alignment_factor = complete.packet_alignment_factor;
   if (alignment_factor > kMaxPacketAlignmentFactor) {
     TETHERKITNEXT_WARN_TR(Msg::kRndisAlignmentFactorClamped, alignment_factor,
@@ -200,15 +203,16 @@ Result<NegotiatedParameters> Negotiate(const InitializeComplete& complete,
   }
   params.tx_alignment_bytes = 1U << alignment_factor;
 
-  // ---- MaxTransferSize: clamp in both directions ----
+  // MaxTransferSize: clamp in both directions
   std::uint32_t device_limit = complete.max_transfer_size;
   if (device_limit <= kHardHeaderBytes) {
     return std::unexpected(
         Error::Generic(Tr(Msg::kRndisMaxTransferTooSmall, device_limit, kHardHeaderBytes)));
   }
 
-  // Clamp upward: some WinCE / Windows Mobile devices claim an 8KB or 16KB jumbo-frame limit,
-  // which is meaningless at this link rate and would only make us allocate huge transfer buffers. Do not follow the device blindly.
+  // Clamp upward: some WinCE / Windows Mobile devices claim an 8KB or 16KB jumbo-frame limit, which
+  // is meaningless at this link rate and would only make us allocate huge transfer buffers. Do not
+  // follow the device blindly.
   if (device_limit > host_transfer_size_limit) {
     TETHERKITNEXT_INFO_TR(Msg::kRndisMaxTransferClampedToHost, device_limit,
                       host_transfer_size_limit);
@@ -216,8 +220,9 @@ Result<NegotiatedParameters> Negotiate(const InitializeComplete& complete,
   }
   params.device_max_transfer_size = device_limit;
 
-  // Clamp downward: if the device cannot fit a full frame computed from requested_mtu, back-derive a feasible MTU.
-  // Measured case: the HTC Diamond reports 1536, smaller than hard_mtu(1558), and the MTU needs to drop to 1478.
+  // Clamp downward: if the device cannot fit a full frame computed from requested_mtu, back-derive
+  // a feasible MTU. Measured case: the HTC Diamond reports 1536, smaller than hard_mtu(1558), and
+  // the MTU needs to drop to 1478.
   params.mtu = requested_mtu;
   const std::uint32_t hard_mtu = HardMtuFor(requested_mtu);
   if (device_limit < hard_mtu) {
@@ -247,7 +252,8 @@ Result<std::uint32_t> EncodeHalt(std::uint32_t request_id, std::span<std::byte> 
 Result<std::uint32_t> Encode(const QueryRequest& request, std::span<std::byte> buffer) {
   // An undocumented but mandatory rule (see the comment on QueryRequest::expected_response_bytes):
   //   variable-length OID -> InformationBufferLength must be 0;
-  //   fixed-length OID -> must be >= the expected response length, and the message tail must really have that many bytes.
+  //   fixed-length OID -> must be >= the expected response length, and the message tail must really
+  //   have that many bytes.
   const bool variable_length = IsVariableLengthOid(request.oid);
   const std::uint32_t info_length = variable_length ? 0 : request.expected_response_bytes;
 
@@ -288,8 +294,9 @@ Result<QueryComplete> DecodeQueryComplete(std::span<const std::byte> buffer) {
   };
 
   if (status != ToRaw(StatusCode::kSuccess)) {
-    // On failure the information buffer is not parsed -- the device may not have filled it. The status is returned as-is for the caller to judge,
-    // because "some optional OID is unsupported" is a normal situation and should not always be treated as fatal.
+    // On failure the information buffer is not parsed; the device may not have filled it. The
+    // status is returned as-is for the caller to judge, because "some optional OID is unsupported"
+    // is a normal situation and should not always be treated as fatal.
     return complete;
   }
 
@@ -343,7 +350,7 @@ Result<SetComplete> DecodeSetComplete(std::span<const std::byte> buffer) {
 Result<std::uint32_t> EncodeReset(std::span<std::byte> buffer) {
   TETHERKITNEXT_RETURN_IF_ERROR(RequireCapacity(buffer, kResetMsgBytes, "REMOTE_NDIS_RESET_MSG"));
   WriteHeader(buffer, MessageType::kReset, kResetMsgBytes);
-  // Offset 8 is Reserved, not RequestId -- 0 must be written.
+  // Offset 8 is Reserved, not RequestId: 0 must be written.
   StoreLe32(buffer.data() + kResetReservedOffset, 0);
   return kResetMsgBytes;
 }
@@ -424,7 +431,8 @@ Result<IndicateStatus> DecodeIndicateStatus(std::span<const std::byte> buffer) {
   const std::uint32_t relative_offset = LoadLe32(base + kIndicateStatusBufferOffsetOffset);
   const std::uint64_t candidates[] = {
       static_cast<std::uint64_t>(kOffsetFieldBase) + relative_offset,  // consistent with QUERY/SET
-      relative_offset,                                                 // literal reading of the MS docs
+      // literal reading of the MS docs
+      relative_offset,
   };
   for (const std::uint64_t offset : candidates) {
     if (offset + buffer_length <= message_length) {
@@ -435,16 +443,16 @@ Result<IndicateStatus> DecodeIndicateStatus(std::span<const std::byte> buffer) {
   }
 
   if (indication.status_buffer.empty()) {
-    // Both interpretations are out of bounds: discard the optional payload, but **still return success** -- the status itself is useful
-    // (for example it may be MEDIA_DISCONNECT), and the link must not be judged dead
-    // just because an optional field cannot be parsed.
+    // Both interpretations are out of bounds: discard the optional payload, but **still return
+    // success**; the status itself is useful (for example it may be MEDIA_DISCONNECT), and the link
+    // must not be judged dead just because an optional field cannot be parsed.
     TETHERKITNEXT_WARN_TR(Msg::kRndisIndicateStatusBufferOutOfBounds, relative_offset, buffer_length,
                       message_length);
     return indication;
   }
 
-  // When exactly 8 bytes, parse as RNDIS_Diagnostic_Info -- the device uses it to report what is invalid in the
-  // message we sent, which is highly valuable for troubleshooting.
+  // When exactly 8 bytes, parse as RNDIS_Diagnostic_Info; the device uses it to report what is
+  // invalid in the message we sent, which is highly valuable for troubleshooting.
   if (indication.status_buffer.size() == kDiagnosticInfoBytes) {
     indication.has_diagnostic_info = true;
     indication.diagnostic_status =

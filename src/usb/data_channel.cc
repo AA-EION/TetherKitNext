@@ -16,7 +16,8 @@ namespace {
 ///
 /// The darwin backend does not provide zero-copy DMA buffers (libusb_dev_mem_alloc returns NULL),
 /// so we can only allocate them ourselves. Aligning to the system page size reduces the number of
-/// memory segments IOKit needs when building DMA descriptors for the buffer. On Apple Silicon hw.pagesize is 16384.
+/// memory segments IOKit needs when building DMA descriptors for the buffer. On Apple Silicon
+/// hw.pagesize is 16384.
 [[nodiscard]] std::size_t QueryPageSize() {
   std::int64_t value = 0;
   std::size_t size = sizeof(value);
@@ -40,7 +41,8 @@ Result<std::unique_ptr<UsbDataChannel>> UsbDataChannel::Create(
   channel->parameters_ = parameters;
   channel->config_ = config;
 
-  // The TX buffer must not exceed the MaxTransferSize the device claims -- if it does, the device will reject or truncate.
+  // The TX buffer must not exceed the MaxTransferSize the device claims; if it does, the device
+  // will reject or truncate.
   channel->tx_transfer_bytes_ =
       std::min(config.tx_transfer_bytes, parameters.device_max_transfer_size);
   if (channel->tx_transfer_bytes_ < rndis::kPacketMsgHeaderBytes + parameters.mtu +
@@ -145,13 +147,14 @@ Status UsbDataChannel::SubmitReceive(Slot& slot) {
       &UsbDataChannel::ReceiveCallbackTrampoline, &slot,
       static_cast<unsigned int>(config_.rx_timeout_millis));
 
-  // **Deliberately not setting LIBUSB_TRANSFER_SHORT_NOT_OK.**
-  // A short packet on bulk IN is completely normal semantics (the device ends the transfer with a short packet when it has only half a buffer of data).
-  // Setting this flag makes io.c re-judge "COMPLETED with actual_length != requested length" as
-  // LIBUSB_TRANSFER_ERROR -- then nearly every transfer would "fail".
+  // **Not setting LIBUSB_TRANSFER_SHORT_NOT_OK.** A short packet on bulk IN is completely normal
+  // semantics (the device ends the transfer with a short packet when it has only half a buffer of
+  // data). Setting this flag makes io.c re-judge "COMPLETED with actual_length != requested length"
+  // as LIBUSB_TRANSFER_ERROR; then nearly every transfer would "fail".
   slot.transfer->flags = 0;
 
-  // Increment the in-flight count first and then submit: otherwise the callback might finish running before the increment, making the count underflow.
+  // Increment the in-flight count first and then submit: otherwise the callback might finish
+  // running before the increment, making the count underflow.
   outstanding_.fetch_add(1, std::memory_order_acq_rel);
 
   const int rc = ::libusb_submit_transfer(slot.transfer);
@@ -168,10 +171,11 @@ void UsbDataChannel::ReceiveCallbackTrampoline(::libusb_transfer* transfer) {
 }
 
 void UsbDataChannel::OnReceiveComplete(Slot& slot) noexcept {
-  // WARNING: This function executes on the libusb **event thread** and holds ctx->event_waiters_lock.
-  // Therefore here:
+  // WARNING: This function executes on the libusb **event thread** and holds
+  // ctx->event_waiters_lock. Therefore here:
   //   * a synchronous API must never be called (it would return LIBUSB_ERROR_BUSY);
-  //   * blocking I/O must never be done (it would hold up all threads waiting on synchronous transfers);
+  //   * blocking I/O must never be done (it would hold up all threads waiting on synchronous
+  //     transfers);
   //   * only do "unpack + memcpy into the lock-free queue + resubmit immediately".
   //   The real BPF write() is handled by another thread.
   const ::libusb_transfer* transfer = slot.transfer;
@@ -192,7 +196,8 @@ void UsbDataChannel::OnReceiveComplete(Slot& slot) noexcept {
           const rndis::ReadOutcome outcome = reader.Next(frame);
           if (outcome == rndis::ReadOutcome::kFrame) {
             if (!batch.Push(frame)) [[unlikely]] {
-              // The downstream queue is full -- the BPF write thread cannot keep up. Drop and count; must not block here.
+              // The downstream queue is full: the BPF write thread cannot keep up. Drop and count;
+              // must not block here.
               rx_counters_->AddDroppedFull();
               continue;
             }
@@ -219,9 +224,10 @@ void UsbDataChannel::OnReceiveComplete(Slot& slot) noexcept {
     }
 
     case LIBUSB_TRANSFER_STALL:
-      // Endpoint halt. Clear it and continue -- libusb_clear_halt goes through a synchronous IOKit call but has **no**
-      // usbi_handling_events guard, so calling it inside a callback is safe (the cost is blocking the event thread
-      // for tens of microseconds to milliseconds, so it is done only on a real STALL).
+      // Endpoint halt. Clear it and continue: libusb_clear_halt goes through a synchronous IOKit
+      // call but has **no** usbi_handling_events guard, so calling it inside a callback is safe
+      // (the cost is blocking the event thread for tens of microseconds to milliseconds, so it is
+      // done only on a real STALL).
       rx_counters_->AddIoError();
       TETHERKITNEXT_WARN_TR(Msg::kUsbBulkInStall);
       if (const auto status = device_->ClearHalt(device_->BulkInEndpoint()); !status) {
@@ -236,13 +242,15 @@ void UsbDataChannel::OnReceiveComplete(Slot& slot) noexcept {
       break;
 
     case LIBUSB_TRANSFER_NO_DEVICE:
-      // The device was unplugged. Stop resubmitting, let the in-flight count converge, and leave it to the upper layer's reconnection logic.
+      // The device was unplugged. Stop resubmitting, let the in-flight count converge, and leave it
+      // to the upper layer's reconnection logic.
       should_resubmit = false;
       TETHERKITNEXT_INFO_TR(Msg::kUsbBulkInDeviceGone);
       break;
 
     case LIBUSB_TRANSFER_TIMED_OUT:
-      // rx_timeout_millis defaults to 0 (infinite), so this should not normally occur. If it occurs, keep submitting.
+      // rx_timeout_millis defaults to 0 (infinite), so this should not normally occur. If it
+      // occurs, keep submitting.
       rx_counters_->AddIoError();
       break;
 
@@ -260,7 +268,8 @@ void UsbDataChannel::OnReceiveComplete(Slot& slot) noexcept {
 
   if (should_resubmit) {
     // Official guarantee: resubmitting the same transfer directly inside a callback is safe
-    // (usbi_handle_transfer_completion has already removed it from the flying list before calling the callback,
+    // (usbi_handle_transfer_completion has already removed it from the flying list before calling
+    // the callback,
     //  and cleared the IN_FLIGHT flag, and does not hold itransfer->lock).
     const int rc = ::libusb_submit_transfer(slot.transfer);
     if (rc == LIBUSB_SUCCESS) {
@@ -269,7 +278,8 @@ void UsbDataChannel::OnReceiveComplete(Slot& slot) noexcept {
     TETHERKITNEXT_WARN_TR(Msg::kUsbBulkInResubmitFailed, ::libusb_error_name(rc));
   }
 
-  // This transfer leaves flight here. Notifies Shutdown(), which may be waiting for the count to reach zero.
+  // This transfer leaves flight here. Notifies Shutdown(), which may be waiting for the count to
+  // reach zero.
   if (outstanding_.fetch_sub(1, std::memory_order_acq_rel) == 1) {
     const std::lock_guard<std::mutex> guard(drain_mutex_);
     drain_condition_.notify_all();
@@ -281,7 +291,8 @@ void UsbDataChannel::OnReceiveComplete(Slot& slot) noexcept {
 // =============================================================================
 
 bool UsbDataChannel::CanSend() const noexcept {
-  return tx_free_slots_ != nullptr && tx_free_slots_->SizeSnapshot() > 0;
+  return tx_free_slots_ != nullptr &&
+         (held_tx_slot_ != kNoHeldSlot || tx_free_slots_->SizeSnapshot() > 0);
 }
 
 Result<SendOutcome> UsbDataChannel::SendFrames(std::span<const FrameView> frames) {
@@ -295,10 +306,12 @@ Result<SendOutcome> UsbDataChannel::SendFrames(std::span<const FrameView> frames
   SendOutcome outcome;
 
   while (outcome.consumed < frames.size()) {
-    std::uint32_t slot_index = 0;
-    if (!tx_free_slots_->TryPop(slot_index)) {
-      // No free transfer slot -- this is backpressure. Faithfully return the number consumed; the caller should
-      // retry the remaining frames after WaitForSendCapacity(), rather than drop them.
+    std::uint32_t slot_index = held_tx_slot_;
+    held_tx_slot_ = kNoHeldSlot;
+    if (slot_index == kNoHeldSlot && !tx_free_slots_->TryPop(slot_index)) {
+      // No free transfer slot: this is backpressure. Faithfully return the number consumed; the
+      // caller should retry the remaining frames after WaitForSendCapacity(), rather than drop
+      // them.
       break;
     }
     Slot& slot = tx_pool_[slot_index];
@@ -313,36 +326,40 @@ Result<SendOutcome> UsbDataChannel::SendFrames(std::span<const FrameView> frames
         },
         device_->BulkMaxPacketSize());
 
-    std::uint32_t scanned = 0;   // number of frames consumed from the input (including skipped short frames)
+    // number of frames consumed from the input (including skipped short frames)
+    std::uint32_t scanned = 0;
     std::uint32_t appended = 0;  // number of frames that actually went into this transfer
     bool append_failed = false;
     while (outcome.consumed + scanned < frames.size()) {
       const FrameView& frame = frames[outcome.consumed + scanned];
       if (frame.length < kMinEthernetFrameBytes) [[unlikely]] {
-        // Illegal short frame: skip it and faithfully count it in skipped -- it was not sent.
+        // Illegal short frame: skip it and faithfully count it in skipped; it was not sent.
         ++scanned;
         ++outcome.skipped;
         continue;
       }
       if (!writer.TryAppend(frame.Bytes())) {
         append_failed = true;
-        break;  // this batch is full (limited by bytes or packet count), or a single frame is oversized
+        // this batch is full (limited by bytes or packet count), or a single frame is oversized
+        break;
       }
       ++scanned;
       ++appended;
     }
 
     if (writer.Empty()) {
-      // Not a single frame was put in. Either this whole stretch is skipped short frames, or the first legal frame already exceeds
-      // the device's MaxTransferSize -- the latter must be skipped and advanced past, otherwise it would loop forever.
+      // Not a single frame was put in. Either this whole stretch is skipped short frames, or the
+      // first legal frame already exceeds the device's MaxTransferSize; the latter must be skipped
+      // and advanced past, otherwise it would loop forever.
       outcome.consumed += scanned;
       if (append_failed && outcome.consumed < frames.size()) {
         ++outcome.consumed;
         ++outcome.skipped;
       }
-      if (!tx_free_slots_->TryPush(slot_index)) {
-        TETHERKITNEXT_ERROR_TR(Msg::kUsbReturnTxSlotFailed, slot_index);
-      }
+      // Keep the slot for the next round. Pushing it back would make this thread a second producer
+      // on tx_free_slots_ next to the completion callback, and SPSC pushes from two threads can
+      // lose a slot (the 4-slot pool then drains and TX stalls for good).
+      held_tx_slot_ = slot_index;
       continue;
     }
 
@@ -361,15 +378,13 @@ Result<SendOutcome> UsbDataChannel::SendFrames(std::span<const FrameView> frames
     const int rc = ::libusb_submit_transfer(slot.transfer);
     if (rc != LIBUSB_SUCCESS) {
       outstanding_.fetch_sub(1, std::memory_order_acq_rel);
-      if (!tx_free_slots_->TryPush(slot_index)) {
-        TETHERKITNEXT_ERROR_TR(Msg::kUsbReturnTxSlotFailed, slot_index);
-      }
+      held_tx_slot_ = slot_index;  // see above: never push from this thread
       async_send_errors_.fetch_add(1, std::memory_order_relaxed);
       return std::unexpected(Error::FromLibUsb(rc, Tr(Msg::kUsbSubmitBulkOutFailed)));
     }
 
-    // Frame counts and byte counts are tallied by the **bridge layer** (the sole writer of the TX counters). Here we only record
-    // the aggregation effect for diagnostics.
+    // Frame counts and byte counts are tallied by the **bridge layer** (the sole writer of the TX
+    // counters). Here we only record the aggregation effect for diagnostics.
     TETHERKITNEXT_TRACE_TR(Msg::kUsbBulkOutSubmitted, message_count, payload_bytes, transfer_bytes);
     outcome.consumed += scanned;
     outcome.sent_frames += appended;
@@ -382,7 +397,7 @@ Result<SendOutcome> UsbDataChannel::SendFrames(std::span<const FrameView> frames
 bool UsbDataChannel::WaitForSendCapacity(std::uint32_t timeout_millis) {
   std::unique_lock<std::mutex> lock(send_capacity_mutex_);
   return send_capacity_cv_.wait_for(lock, std::chrono::milliseconds(timeout_millis), [this] {
-    return shutting_down_.load(std::memory_order_acquire) ||
+    return shutting_down_.load(std::memory_order_acquire) || held_tx_slot_ != kNoHeldSlot ||
            tx_free_slots_->SizeSnapshot() > 0;
   });
 }
@@ -410,19 +425,27 @@ void UsbDataChannel::OnSendComplete(Slot& slot) noexcept {
     case LIBUSB_TRANSFER_NO_DEVICE:
       break;
 
+    case LIBUSB_TRANSFER_TIMED_OUT:
+      // Mostly an idle device not reading broadcast/multicast frames (mDNS, SSDP). Still counted as
+      // an I/O error, but a WARN line every few seconds would flood the log panel.
+      async_send_errors_.fetch_add(1, std::memory_order_relaxed);
+      TETHERKITNEXT_DEBUG_TR(Msg::kUsbBulkOutFailed, static_cast<int>(slot.transfer->status));
+      break;
+
     default:
       async_send_errors_.fetch_add(1, std::memory_order_relaxed);
       TETHERKITNEXT_WARN_TR(Msg::kUsbBulkOutFailed, static_cast<int>(slot.transfer->status));
       break;
   }
 
-  // Return the slot. Not returning it at shutdown does not matter -- nobody will take from it anyway.
+  // Return the slot. Not returning it at shutdown does not matter; nobody will take from it anyway.
   if (!shutting_down_.load(std::memory_order_acquire)) {
     if (!tx_free_slots_->TryPush(slot.index)) {
       TETHERKITNEXT_ERROR_TR(Msg::kUsbReturnTxSlotFailed, slot.index);
     }
-    // Wake the TX thread that may be waiting for a slot in WaitForSendCapacity. Empty-critical-section idiom:
-    // taking the lock guarantees the waiter will not miss this notification in the window between "checked the predicate" and "not yet asleep".
+    // Wake the TX thread that may be waiting for a slot in WaitForSendCapacity.
+    // Empty-critical-section idiom: taking the lock guarantees the waiter will not miss this
+    // notification in the window between "checked the predicate" and "not yet asleep".
     { const std::lock_guard<std::mutex> guard(send_capacity_mutex_); }
     send_capacity_cv_.notify_one();
   }
@@ -441,22 +464,26 @@ void UsbDataChannel::Shutdown() {
   if (shutdown_complete_) {
     return;
   }
-  // WARNING: This function **must never** be called from the libusb event thread: below it waits for the in-flight count to reach zero,
-  // and the callbacks that decrement it run exactly on the event thread -- waiting there means waiting on oneself, an inevitable deadlock.
-  // The correct callers are the control thread or the main thread.
+  // WARNING: This function **must never** be called from the libusb event thread: below it waits
+  // for the in-flight count to reach zero, and the callbacks that decrement it run exactly on the
+  // event thread; waiting there means waiting on oneself, an inevitable deadlock. The correct
+  // callers are the control thread or the main thread.
 
-  // 1. Set the shutdown flag. Callbacks that see it no longer resubmit, and the in-flight count starts converging naturally.
-  //    Also wake threads that may still be waiting for a slot in WaitForSendCapacity (under the normal teardown order
-  //    the TX thread has already been joined by now, so this is a defensive backstop -- for example when tests drive the channel directly).
+  // 1. Set the shutdown flag. Callbacks that see it no longer resubmit, and the in-flight count
+  //   starts converging naturally.
+  //    Also wake threads that may still be waiting for a slot in WaitForSendCapacity (under the
+  //    normal teardown order the TX thread has already been joined by now, so this is a defensive
+  //    backstop; for example when tests drive the channel directly).
   shutting_down_.store(true, std::memory_order_release);
   { const std::lock_guard<std::mutex> guard(send_capacity_mutex_); }
   send_capacity_cv_.notify_all();
 
   // 2. Cancel the in-flight transfers.
   //
-  // On darwin libusb_cancel_transfer is AbortPipe, which cancels **all** in-flight transfers on **that endpoint**,
-  // so in fact each endpoint needs to be called only once; calling one by one here is an idempotent and clearer way to write it.
-  // LIBUSB_ERROR_NOT_FOUND means it was not in flight to begin with, which is a normal situation.
+  // On darwin libusb_cancel_transfer is AbortPipe, which cancels **all** in-flight transfers on
+  // **that endpoint**, so in fact each endpoint needs to be called only once; calling one by one
+  // here is an idempotent and clearer way to write it. LIBUSB_ERROR_NOT_FOUND means it was not in
+  // flight to begin with, which is a normal situation.
   for (Slot& slot : rx_pool_) {
     if (slot.transfer != nullptr) {
       const int rc = ::libusb_cancel_transfer(slot.transfer);
@@ -474,8 +501,10 @@ void UsbDataChannel::Shutdown() {
     }
   }
 
-  // 3. Wait for the in-flight count to reach zero. **This step is the key to avoiding use-after-free** --
-  //    it must wait until every callback has finished running before transfers and buffers can be freed.
+  // 3. Wait for the in-flight count to reach zero. **This step is the key to avoiding
+  //   use-after-free**
+  //    it must wait until every callback has finished running before transfers and buffers can be
+  //    freed.
   {
     constexpr auto kDrainTimeout = std::chrono::seconds(5);
     std::unique_lock<std::mutex> lock(drain_mutex_);
@@ -483,8 +512,8 @@ void UsbDataChannel::Shutdown() {
       return outstanding_.load(std::memory_order_acquire) == 0;
     });
     if (!drained) {
-      // Timed out. Freeing the buffers now is dangerous (callbacks may still access them), so **deliberately leak** --
-      // leaking a few hundred KB is far better than a use-after-free crash.
+      // Timed out. Freeing the buffers now is dangerous (callbacks may still access them), so
+      // **leak**; leaking a few hundred KB is far better than a use-after-free crash.
       const std::uint32_t stuck = outstanding_.load(std::memory_order_acquire);
       TETHERKITNEXT_ERROR_TR(Msg::kUsbTransferReclaimTimeout, stuck,
                          (stuck * config_.rx_transfer_bytes) / 1024);
