@@ -5,7 +5,7 @@
 >
 > **Shared-runner policy is mandatory**: before pushing anything, read [Section 10](#10-ci--shared-macos-runner-policy-mandatory-always). Every push can start macOS jobs on runners that other projects share.
 >
-> **Self-hosted runner**: the maintainer's Mac runs the `macos-26` jobs for trusted events; see [Section 12](#12-self-hosted-macos-runner-maintainers-mac) before changing any `runs-on`.
+> **Self-hosted runner**: the maintainer's Mac can run selected jobs for trusted events; see [Section 12](#12-self-hosted-macos-runner-maintainers-mac) before changing any `runs-on`.
 >
 > **Writing and hygiene rules are mandatory**: comments, docs, secrets and leftover files follow [Section 11](#11-comments-documentation-and-repository-hygiene-mandatory-always).
 >
@@ -515,7 +515,7 @@ GitHub-hosted macOS runners are shared and scarce. GitHub's documented limit is 
 | `ui-snapshots` label, PR leaving draft with GUI changes, or manual run | UI snapshots (macOS 26 + 15) |
 | `v*` tag | Release build (one job) |
 
-Jobs listed as `macos-26` run on the maintainer's **self-hosted Mac** for trusted events (section 12); pull requests from forks always use GitHub's runners.
+With `MACOS_SELF_HOSTED=true`, the universal app/DMG job, the release build and the `xcode-27` jobs run on the maintainer's **self-hosted runner** for trusted events (section 12); pull requests from forks always use GitHub's runners.
 
 - `push` triggers only on `main`; branches are covered by their PR. **Never** add `push: branches: ["**"]` back: it doubled every run.
 - Concurrency groups use `github.event.pull_request.number || github.ref`, so a new push cancels the previous run of the same PR.
@@ -577,22 +577,29 @@ Much of this codebase was written or translated with AI agents. A repository-wid
 
 ## 12. Self-Hosted macOS Runner (Maintainer's Mac)
 
-GitHub's Apple Silicon queue can stay saturated for hours (on 2026-12-01 two release attempts were cancelled after ~15 min each with "The job was not acquired by Runner of type hosted"). The maintainer runs a private self-hosted runner, and the workflows use it for the jobs that would otherwise take a `macos-26` runner.
+GitHub's Apple Silicon queue can stay saturated for hours (on 2026-12-01 two release attempts were cancelled after ~15 min each with "The job was not acquired by Runner of type hosted"). The maintainer runs a private self-hosted runner for the jobs whose result does not depend on testing a particular older macOS.
 
 ### 12.1 What runs where (implemented in the workflows)
 
-- **On the self-hosted Mac** (runner labels `self-hosted` + `macOS`): every job that would use `macos-26` (C++ + feth ABI on macOS 26, universal app + DMG, ThreadSanitizer, CodeQL C/C++ and Swift, clang-tidy, UI snapshots on macOS 26, and the release build), **only for trusted events**: pushes, tags, schedules, manual runs, and pull requests whose head branch is in this repository.
-- **On GitHub's runners**: macOS 15, 15-Intel and 27 jobs, all Linux jobs, and **every job of a pull request from a fork**. The expression in each `runs-on` checks `github.event.pull_request.head.repo.full_name == github.repository`; never remove that check, or outside code runs on the maintainer's machine.
-- **Kill switch**: repository variable `MACOS_SELF_HOSTED` = `false` sends everything back to GitHub's runners (runner offline, being rebuilt, or suspected compromised).
-- One runner runs one job at a time; a full set queues on it. That is expected and costs no shared capacity.
+Opt-in: nothing uses the self-hosted runner until the repository variable **`MACOS_SELF_HOSTED` is `true`**. Jobs are matched by **capability labels** that the maintainer adds to the runner (Settings › Actions › Runners › the runner › labels), never by the host's macOS version alone:
+
+| Runner label | Meaning | Jobs |
+|---|---|---|
+| `tkn-xcode26` | Xcode 26 installed as `/Applications/Xcode_26.<n>.app` (any macOS host that runs it) | Release build (`release.yml`), universal app + DMG (`ci.yml` `package`) |
+| `tkn-macos27` | macOS 27 host with Xcode 27 installed as `/Applications/Xcode_27.<n>.app` | `xcode-27` entries: C++ + feth ABI on macOS 27, GUI build + launch on macOS 27 |
+
+- **Trusted events only**: pushes, tags, schedules, manual runs, and pull requests whose head branch is in this repository. Each `runs-on` checks `github.event.pull_request.head.repo.full_name == github.repository`; never remove that check, or outside code runs on the maintainer's machine.
+- **Stays on GitHub's runners**: every job that tests macOS 15 or 26 itself (C++ + feth ABI on macos-15/26/15-intel, ThreadSanitizer, the DMG install and Finder checks), CodeQL (it cannot trace builds on macOS 27, pitfall 46), clang-tidy, UI snapshots, all Linux jobs, and every job of a pull request from a fork.
+- **Release builds use Xcode 26 even on a macOS 27 host** (pitfall 33). The `macos-15` DMG install job in the full CI set is what proves such a build still runs on older systems; run the full set before publishing a stable release built there.
+- A label that no online runner has leaves its job waiting in the queue. Remove the label or set `MACOS_SELF_HOSTED=false` when the runner is offline or being rebuilt.
 
 ### 12.2 Machine requirements
 
-1. **macOS 26** on Apple hardware (it stands in for `macos-26`; CodeQL is pinned to macOS 26 / Xcode 26, pitfall 46). A VM (UTM, Parallels, Tart) is preferred over the everyday Mac.
-2. **Xcode 26** installed as `/Applications/Xcode_26.<n>.app` (rename or symlink): the workflows select Xcode by that name, as on GitHub's images. Open it once to accept the licence and install components.
+1. **Apple hardware** running macOS (a VM in UTM, Parallels or Tart preferred over the everyday Mac). The current runner, `macos-27-dev`, is a macOS 27 machine.
+2. **Xcode, named like GitHub's images**: `/Applications/Xcode_26.<n>.app` for `tkn-xcode26`, `/Applications/Xcode_27.<n>.app` for `tkn-macos27` (rename the app or symlink it). Open each once to accept the licence and install components. The workflows select Xcode by these names.
 3. **Homebrew** packages: `cmake llvm libusb python gh`.
 4. **Passwordless `sudo` for the runner's user**: the workflows run `xcode-select`, `sysctl` and the root `feth` tests with `sudo`.
-5. **Logged-in GUI session** (automatic login for the runner user, runner installed with `./svc.sh install` as a LaunchAgent): the DMG layout is applied through Finder via AppleScript, and UI snapshots use `screencapture`. Approve once, when macOS asks, **Automation → Finder** and **Screen Recording** for the runner.
+5. **Logged-in GUI session** (automatic login for the runner user, runner installed with `./svc.sh install` as a LaunchAgent): the DMG layout is applied through Finder via AppleScript. Approve **Automation → Finder** once when macOS asks.
 6. Never sleeps (System Settings › Energy), at least 60 GB free, network access to github.com, Apple's notary service and Homebrew.
 
 ### 12.3 Protection (the repository is public)
@@ -608,5 +615,5 @@ GitHub's Apple Silicon queue can stay saturated for hours (on 2026-12-01 two rel
 
 - The runner application updates itself; keep macOS and Xcode 26 updated within the 26.x line.
 - `actions/checkout` cleans the workspace, but `_work` caches grow: clear `~/actions-runner/_work/_tool` and old `_work` folders occasionally.
-- After a macOS major upgrade (e.g. to 27), do not keep it as the `macos-26` stand-in: CodeQL and the shipping builds must stay on macOS/Xcode 26 (pitfalls 33, 46).
+- Keep the labels truthful: when Xcode 26 is removed, remove `tkn-xcode26`; when the host is upgraded, revisit `tkn-macos27`. Shipping builds must keep using Xcode 26 (pitfall 33).
 
