@@ -3,11 +3,10 @@ import TetherKitNextIPC
 
 /// Checks GitHub Releases for a newer version.
 ///
-/// * Only "check + guide", never automatically download and replace *
-///   This project is distributed without a certificate (ad-hoc signing). Self-updating (the Sparkle kind) has to download a new .app to replace
-///   itself, the download carries quarantine, and the replaced App would be blocked dead by Gatekeeper --
-///   the same wall as why Cask cannot be used. The real update channels are `brew upgrade` or a source rebuild,
-///   and the App is only responsible for discovering the new version and putting the command within the user's reach.
+/// * Check-only: the fallback when the build cannot update itself *
+///   Release builds update through Sparkle (SoftwareUpdater.swift). Builds without a Sparkle
+///   public key (local, ad-hoc, CI) use this instead: it only finds the new version and links
+///   to its release page. It also feeds the "new version" badge in Settings in both cases.
 ///
 /// * Privacy *
 ///   Only GitHub's public REST API (releases/latest) is requested, carrying no local machine information.

@@ -85,8 +85,15 @@ or install.
 
 ### Updating
 
-Download the new .dmg and replace the app in Applications. If the background component is
-still running the old version, **Settings** shows a button to restart it.
+TetherKitNext updates itself. When a new version is out, it shows what changed and asks
+before doing anything: **Install and Relaunch**, **Remind Me Later** or **Skip This Version**.
+The download is checked against the project's signing key and Developer ID before it
+replaces the app, and the background component restarts with it (if a connection is active,
+it waits until you disconnect). You can also use **Check for Updates…** in the app menu.
+
+Coming from 1.2.0 or earlier, update once by hand: download the new .dmg and replace the app
+in Applications. If the background component is still running the old version,
+**Settings** shows a button to restart it.
 
 ### Uninstalling
 
@@ -184,9 +191,10 @@ adjusts:
 - Whether a device's own desktop software accepts the connection depends on that
   software; TetherKitNext provides the network link it expects.
 
-**Updates**: TetherKitNext checks this project's GitHub releases once a day and tells you when
-there's a new version. You can turn this off in Settings. It never downloads or installs
-anything by itself.
+**Updates**: TetherKitNext checks this project's GitHub releases once a day. When there's a
+new version it asks you first, then downloads, verifies and installs it (see
+[Updating](#updating)). It never installs anything without your confirmation, and you can
+turn the check off in Settings.
 
 ---
 

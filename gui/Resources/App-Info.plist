@@ -49,12 +49,27 @@
         <string>zh-Hans</string>
     </array>
 
-    <!-- Swift's Observation and ContentUnavailableView need macOS 14.
-         The command-line part still supports 13.3; the two are independent products. -->
     <!-- GitHub owner/repo whose releases the in-app update check reads. -->
     <key>TetherKitNextUpdateRepository</key>
     <string>AA-EION/TetherKitNext</string>
 
+    <!-- Sparkle self-update (SoftwareUpdater.swift). Inert unless build-gui.sh also
+         adds SUFeedURL and SUPublicEDKey (only when TETHERKITNEXT_SPARKLE_PUBLIC_KEY is set).
+         Updates are always confirmed by the user: no silent background installs. -->
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
+    <key>SUScheduledCheckInterval</key>
+    <integer>86400</integer>
+    <key>SUAllowsAutomaticUpdates</key>
+    <false/>
+    <key>SUAutomaticallyUpdate</key>
+    <false/>
+    <!-- Check the EdDSA signature before unpacking anything from the download. -->
+    <key>SUVerifyUpdateBeforeExtraction</key>
+    <true/>
+
+    <!-- Swift's Observation and ContentUnavailableView need macOS 14.
+         The command-line part still supports 13.3; the two are independent products. -->
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
 

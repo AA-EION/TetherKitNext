@@ -83,6 +83,12 @@ let package = Package(
         .executable(name: "TetherKitNextApp", targets: ["TetherKitNextApp"]),
         .executable(name: "tetherkitnext-helper", targets: ["TetherKitNextHelper"]),
     ],
+    dependencies: [
+        // Self-update (Sparkle 2): EdDSA-signed appcast, user-confirmed install and relaunch.
+        // Pinned exactly; SwiftPM checks the binary's checksum from Sparkle's own manifest.
+        // build-gui.sh embeds and re-signs Sparkle.framework; see SoftwareUpdater.swift.
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1"),
+    ],
     targets: [
         // The C ABI's module map. The header is a symbolic link to include/tetherkitnext/capi/tetherkitnext_c.h,
         // and therefore is always in sync with the C++ side, needing no generation step.
@@ -104,7 +110,8 @@ let package = Package(
         // The SwiftUI App that users see (running as an ordinary user).
         .executableTarget(name: "TetherKitNextApp",
                           dependencies: ["TetherKitNextCore", "TetherKitNextIPC",
-                                         "TetherKitNextUIModel"]),
+                                         "TetherKitNextUIModel",
+                                         .product(name: "Sparkle", package: "Sparkle")]),
 
         // UI logic that deserves unit tests: sidebar composition and
         // persisted-selection rules, interface traffic sampling. A library of

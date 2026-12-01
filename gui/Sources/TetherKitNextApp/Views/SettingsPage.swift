@@ -176,12 +176,19 @@ struct SettingsPage: View {
     private var updatesSection: some View {
         Section(L(.settingsUpdatesSection)) {
             Toggle(L(.autoCheckUpdates), isOn: Binding(get: { !updateCheckDisabled },
-                                                        set: { updateCheckDisabled = !$0 }))
+                                                        set: {
+                                                            updateCheckDisabled = !$0
+                                                            SoftwareUpdater.shared.setAutomaticallyChecks($0)
+                                                        }))
             LabeledContent {
                 HStack {
                     if let update = model.availableUpdate {
                         Button(L(.helperUpdateBadge, update.version)) {
-                            model.updateCheckResult = .updateAvailable(update)
+                            if SoftwareUpdater.shared.isAvailable {
+                                SoftwareUpdater.shared.checkForUpdates()
+                            } else {
+                                model.updateCheckResult = .updateAvailable(update)
+                            }
                         }
                         .buttonStyle(.link)
                     }

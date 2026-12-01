@@ -221,3 +221,34 @@ should hand a child exactly stdin/stdout/stderr. `process_runner.cc` now sets
   the `NET_RT_IFLIST2` sysctl in the unprivileged app. It parses kernel data
   with bounds checks (`ifm_msglen` validated against the buffer before each
   step) and sends nothing to the daemon or the network.
+
+## Addendum: 2026-12-01 self-update (Sparkle)
+
+The app gained in-app updates through Sparkle 2.10.1, which replaces the
+`.app` with a downloaded one, so it adds a code-delivery path that needs its
+own trust argument:
+
+* **Integrity and origin.** Each update DMG carries an EdDSA (Ed25519)
+  signature in the appcast. The installed app verifies it with the public key
+  in its own Info.plist **before unpacking** (`SUVerifyUpdateBeforeExtraction`).
+  Sparkle additionally requires the new app to be signed by the same Developer
+  ID Team as the running one. The download is also notarized and stapled.
+* **Key handling.** The private key exists only in the `SPARKLE_ED_PRIVATE_KEY`
+  secret and in the maintainer's keychain. The release job passes it to
+  `sign_update` on stdin (`--ed-key-file -`), never as an argument or a file.
+  Before publishing, `scripts/verify-sparkle-signature.swift` checks the
+  signature with the key embedded in the built app, so a mismatched
+  secret/variable pair cannot ship.
+* **No silent installs.** Automatic installation is disabled; every update
+  needs the user's confirmation in Sparkle's dialog.
+* **Feed.** Served over HTTPS from this repository's latest release. Anyone
+  able to publish releases could already ship a signed DMG; the EdDSA key adds
+  a second, independent secret on top of the Developer ID certificate.
+* **Dependency.** Pinned with `exact: "2.10.1"`; SwiftPM verifies the binary
+  against the checksum in Sparkle's manifest
+  (`4c2e48a3e50ebcc2c88a58a4c7264a1a99c3c31857ce754357afb9cdb323022a`,
+  re-checked by downloading the archive). The framework is re-signed with our
+  Developer ID inside-out and covered by hardened runtime and notarization.
+* **Residual risk.** Compromise of both the GitHub release permission and the
+  EdDSA private key would allow a malicious update; rotating the key requires
+  an app release that carries the new public key.

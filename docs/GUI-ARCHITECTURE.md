@@ -190,9 +190,16 @@ Switching languages in `AppModel.applyLanguage` updates three places atomically:
 
 `HelperInstaller.swift` registers, restarts and removes the daemon with `SMAppService.daemon(plistName: "com.tetherkitnext.helperd.plist")` (see Section 0). Restart through `HelperInstaller.reregister()`, which waits for `launchd` to finish the transition (AGENTS.md pitfall 27). The pre-1.0 installer based on `AuthorizationExecuteWithPrivileges` and a setuid trampoline was removed in 1.0; docs/GUI-SPIKE.md keeps its history.
 
-### 4.10 Update Checker (`UpdateChecker.swift`)
+### 4.10 Updates (`SoftwareUpdater.swift`, `UpdateChecker.swift`)
 
-`UpdateChecker.swift` queries GitHub's `releases/latest` API and performs semantic version comparison against `CFBundleShortVersionString` in `Info.plist` (single-sourced from `CMakeLists.txt`). It is **intentionally check-only** (it opens the release page rather than self-replacing the `.app` bundle in place):
+**Self-update (Sparkle 2.10.1).** `SoftwareUpdater` wraps `SPUStandardUpdaterController` and is active only when Info.plist has `SUFeedURL` and `SUPublicEDKey`. `build-gui.sh` adds both when `TETHERKITNEXT_SPARKLE_PUBLIC_KEY` is set (the release workflow, from the `SPARKLE_ED_PUBLIC_KEY` repository variable). The feed is `releases/latest/download/appcast.xml`, written by `scripts/make-appcast.py` for stable releases only.
+- Always user-confirmed: `SUAllowsAutomaticUpdates` / `SUAutomaticallyUpdate` are off; scheduled checks show Sparkle's dialog. The Settings toggle drives `automaticallyChecksForUpdates`.
+- Trust: EdDSA signature checked before extraction (`SUVerifyUpdateBeforeExtraction`), plus Sparkle's same-Team-ID code-signing check. The release job runs `scripts/verify-sparkle-signature.swift` with the key embedded in the built app, so a secret/variable mismatch fails the release instead of every user's update.
+- `CFBundleVersion` is the release workflow's run number (Sparkle compares it). Never build a release from another workflow, whose run numbers are unrelated.
+- The daemon: `updaterWillRelaunchApplication` sets `restartHelperAfterUpdate`; after relaunch `AppModel.restartHelperAfterUpdateIfNeeded()` restarts it once its build differs and no session is running.
+- Packaging: `Sparkle.framework` is copied with `ditto` from `gui/.build/artifacts` and re-signed inside-out (Installer.xpc, Downloader.xpc with `--preserve-metadata=entitlements`, Autoupdate, Updater.app, the framework) before the app.
+
+**Check-only fallback.** Builds without the key (local, ad-hoc, CI) use `UpdateChecker.swift`, which queries GitHub's `releases/latest` API and performs semantic version comparison against `CFBundleShortVersionString` in `Info.plist` (single-sourced from `CMakeLists.txt`), opening the release page rather than replacing the app:
 
 - **Two entry points**: manual "Check for Updates…" in the application menu (presents a result dialog with the release page link), and an automatic background check at most once per 24 hours that quietly surfaces a non-intrusive badge when a newer release is available.
 - **Privacy**: only queries the public GitHub Releases API (`https://api.github.com/repos/AA-EION/TetherKitNext/releases/latest`) and fails silently when offline. Can be disabled completely via:

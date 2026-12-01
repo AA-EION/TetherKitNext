@@ -14,6 +14,13 @@
 #   NOTARY_KEY_P8                base64 of an App Store Connect API key (.p8)
 #   NOTARY_KEY_ID                that key's ID
 #   NOTARY_ISSUER_ID             App Store Connect issuer ID
+#
+# Self-update (Sparkle). Optional; without them the app stays check-only:
+#   SPARKLE_ED_PRIVATE_KEY       secret: EdDSA private key (`generate_keys -x <file>`)
+#   SPARKLE_ED_PUBLIC_KEY        repository *variable*: the matching public key
+# With both, the build embeds the public key and stable releases also publish
+# appcast.xml (releases/latest/download/appcast.xml is the app's feed). The job
+# verifies the signature with the key inside the built app before publishing.
 
 name: Release
 
@@ -80,8 +87,15 @@ jobs:
         env:
           HAS_CERT: ${{ secrets.MACOS_CERTIFICATE_P12 != '' }}
           HAS_NOTARY: ${{ secrets.NOTARY_KEY_P8 != '' && secrets.NOTARY_KEY_ID != '' && secrets.NOTARY_ISSUER_ID != '' }}
+          HAS_SPARKLE: ${{ secrets.SPARKLE_ED_PRIVATE_KEY != '' && vars.SPARKLE_ED_PUBLIC_KEY != '' }}
           PRERELEASE: ${{ steps.tag.outputs.prerelease }}
         run: |
+          if [ "$HAS_SPARKLE" = true ]; then
+            echo "sparkle=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No SPARKLE_ED_PRIVATE_KEY secret / SPARKLE_ED_PUBLIC_KEY variable: this build will not update itself"
+            echo "sparkle=false" >> "$GITHUB_OUTPUT"
+          fi
           if [ "$HAS_CERT" = true ] && [ "$HAS_NOTARY" = true ]; then
             echo "signed=true" >> "$GITHUB_OUTPUT"
           elif [ "$PRERELEASE" = true ]; then
@@ -119,6 +133,7 @@ jobs:
         if: steps.existing.outputs.exists != 'true'
         env:
           TETHERKITNEXT_BUILD_NUMBER: ${{ github.run_number }}
+          TETHERKITNEXT_SPARKLE_PUBLIC_KEY: ${{ steps.signing.outputs.sparkle == 'true' && vars.SPARKLE_ED_PUBLIC_KEY || '' }}
           NOTARY_KEY_ID: ${{ steps.signing.outputs.signed == 'true' && secrets.NOTARY_KEY_ID || '' }}
           NOTARY_ISSUER_ID: ${{ steps.signing.outputs.signed == 'true' && secrets.NOTARY_ISSUER_ID || '' }}
         run: ./scripts/build-release.sh
@@ -154,6 +169,39 @@ jobs:
           } > notes.md
           cat notes.md
 
+      # Stable only: the feed lives at releases/latest/download/appcast.xml,
+      # and prereleases are never "latest".
+      - name: Sparkle appcast
+        if: >-
+          steps.existing.outputs.exists != 'true' && steps.tag.outputs.prerelease != 'true'
+          && steps.signing.outputs.sparkle == 'true'
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+          REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          app=dist/TetherKitNext.app
+          dmg="$(ls dist/TetherKitNext-*.dmg)"
+          sign_update="$(find gui/.build/artifacts -type f -path '*/bin/sign_update' | head -1)"
+          [ -x "$sign_update" ] || { echo "::error::sign_update not found in the Sparkle package"; exit 1; }
+          # The key goes through stdin, never the command line or a file.
+          signature="$(printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | "$sign_update" --ed-key-file - -p "$dmg")"
+          [ -n "$signature" ] || { echo "::error::sign_update produced no signature"; exit 1; }
+          swift scripts/verify-sparkle-signature.swift "$app" "$dmg" "$signature"
+          # The update dialog shows what changed (GitHub's generated notes), not
+          # the install steps of notes.md; the full page is one click away.
+          if ! gh api -X POST "repos/${REPOSITORY}/releases/generate-notes" \
+                 -f tag_name="$RELEASE_TAG" -f target_commitish="$GITHUB_SHA" \
+                 --jq .body > update-notes.md 2>/dev/null || [ ! -s update-notes.md ]; then
+            echo "See the release notes for what changed in ${RELEASE_TAG}." > update-notes.md
+          fi
+          python3 scripts/make-appcast.py \
+            --app "$app" --dmg "$dmg" --signature "$signature" --notes update-notes.md \
+            --download-url "https://github.com/${REPOSITORY}/releases/download/${RELEASE_TAG}/$(basename "$dmg")" \
+            --release-url "https://github.com/${REPOSITORY}/releases/tag/${RELEASE_TAG}" \
+            > dist/appcast.xml
+          cat dist/appcast.xml
+
       - name: Create release
         if: steps.existing.outputs.exists != 'true'
         env:
@@ -170,6 +218,8 @@ jobs:
             # release has an asset with exactly this name (prereleases are never "latest").
             cp "${assets[0]}" dist/TetherKitNext.dmg
             assets+=(dist/TetherKitNext.dmg)
+            # The self-update feed (see "Sparkle appcast"), when this build has one.
+            if [ -f dist/appcast.xml ]; then assets+=(dist/appcast.xml); fi
           fi
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             # Creates the tag on the commit that was just built and tested.

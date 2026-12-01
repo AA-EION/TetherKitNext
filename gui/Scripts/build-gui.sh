@@ -9,6 +9,12 @@
 #   ./gui/Scripts/build-gui.sh --debug         # debug Swift build
 #
 # Signing (environment):
+#   TETHERKITNEXT_SPARKLE_PUBLIC_KEY
+#                             Sparkle EdDSA public key (base64). Set → the app
+#                             updates itself from SUFeedURL; unset → check-only.
+#   TETHERKITNEXT_SPARKLE_FEED_URL
+#                             appcast URL (default: this repository's latest
+#                             release asset appcast.xml).
 #   TETHERKITNEXT_SIGN_IDENTITY   codesign identity, e.g.
 #                             "Developer ID Application: Jane Doe (ABCDE12345)".
 #                             Unset → ad-hoc signature (local development only:
@@ -25,7 +31,7 @@
 #   Contents/MacOS/tetherkitnext-cli        command-line tool (linked into
 #                                       /usr/local/bin from the app on request)
 #   Contents/MacOS/tetherkitnext-helper     root daemon (SMAppService BundleProgram)
-#   Contents/Frameworks/                libtetherkitnext + libusb (@rpath)
+#   Contents/Frameworks/                libtetherkitnext + libusb (@rpath), Sparkle.framework
 #   Contents/Library/LaunchDaemons/     com.tetherkitnext.helperd.plist
 #   Contents/Resources/Licenses/        TetherKitNext (MIT) and libusb (LGPL-2.1)
 set -euo pipefail
@@ -131,6 +137,12 @@ for arch in "${ARCHS[@]}"; do
   HELPER_SLICES+=("${bin_path}/tetherkitnext-helper")
 done
 
+# Sparkle.framework (universal, prebuilt by the Sparkle project; SwiftPM
+# verified its checksum when resolving the package).
+SPARKLE_FRAMEWORK="$(find "${GUI_DIR}/.build/artifacts" -type d \
+  -path '*Sparkle.xcframework/macos-*/Sparkle.framework' -prune 2>/dev/null | head -1)"
+[[ -d "${SPARKLE_FRAMEWORK}" ]] || die "Sparkle.framework not found under gui/.build/artifacts"
+
 # ------------------------------------------------------------------------------
 # Bundle layout
 # ------------------------------------------------------------------------------
@@ -148,12 +160,27 @@ cp "${BIN_DIR}/tetherkitnext-cli" "${CONTENTS}/MacOS/tetherkitnext-cli"
 
 sed -e "s/__TETHERKITNEXT_VERSION__/${VERSION}/g" -e "s/__TETHERKITNEXT_BUILD__/${BUILD_NUMBER}/g" \
   "${GUI_DIR}/Resources/App-Info.plist" > "${CONTENTS}/Info.plist"
+# Self-update is configured only when a Sparkle public key is supplied (the
+# release workflow does that when it holds the matching private key).
+if [[ -n "${TETHERKITNEXT_SPARKLE_PUBLIC_KEY:-}" ]]; then
+  feed_url="${TETHERKITNEXT_SPARKLE_FEED_URL:-https://github.com/AA-EION/TetherKitNext/releases/latest/download/appcast.xml}"
+  plutil -insert SUFeedURL -string "${feed_url}" "${CONTENTS}/Info.plist"
+  plutil -insert SUPublicEDKey -string "${TETHERKITNEXT_SPARKLE_PUBLIC_KEY}" "${CONTENTS}/Info.plist"
+  echo "  self-update: ${feed_url}"
+else
+  echo "  self-update: off (no TETHERKITNEXT_SPARKLE_PUBLIC_KEY; check-only)"
+fi
 plutil -lint "${CONTENTS}/Info.plist" >/dev/null
 cp "${GUI_DIR}/Resources/AppIcon.icns" "${CONTENTS}/Resources/"
 cp "${GUI_DIR}/Resources/com.tetherkitnext.helperd.plist" "${CONTENTS}/Library/LaunchDaemons/"
 plutil -lint "${CONTENTS}/Library/LaunchDaemons/com.tetherkitnext.helperd.plist" >/dev/null
 cp "${REPO_ROOT}/LICENSE" "${CONTENTS}/Resources/Licenses/TetherKitNext-LICENSE.txt"
 cp "${REPO_ROOT}/NOTICE.md" "${CONTENTS}/Resources/Licenses/NOTICE.md"
+cp "${GUI_DIR}/Resources/Licenses/Sparkle-LICENSE.txt" "${CONTENTS}/Resources/Licenses/"
+
+# ditto keeps the framework's Versions/Current symlinks (codesign rejects a
+# flattened copy).
+ditto "${SPARKLE_FRAMEWORK}" "${CONTENTS}/Frameworks/Sparkle.framework"
 
 # libtetherkitnext: a single real file named after its install name
 # (@rpath/libtetherkitnext.<soversion>.dylib). Copying the versioned symlinks too
@@ -233,6 +260,14 @@ else
 fi
 sign() { codesign "${SIGN_FLAGS[@]}" "$@" >/dev/null; }
 
+# Sparkle, innermost first, as its documentation prescribes for re-signing;
+# the Downloader service keeps its entitlements.
+SPARKLE_B="${CONTENTS}/Frameworks/Sparkle.framework/Versions/B"
+sign "${SPARKLE_B}/XPCServices/Installer.xpc"
+sign --preserve-metadata=entitlements "${SPARKLE_B}/XPCServices/Downloader.xpc"
+sign "${SPARKLE_B}/Autoupdate"
+sign "${SPARKLE_B}/Updater.app"
+sign "${CONTENTS}/Frameworks/Sparkle.framework"
 sign "${CONTENTS}/Frameworks/${libusb_name}"
 sign "${CONTENTS}/Frameworks/${tetherkitnext_dylib}"
 sign --identifier com.tetherkitnext.cli "${CONTENTS}/MacOS/tetherkitnext-cli"
@@ -252,6 +287,9 @@ while IFS= read -r -d '' file; do
   for arch in "${ARCHS[@]}"; do
     [[ " ${archs} " == *" ${arch} "* ]] || die "${file#"${APP_DIR}/"} lacks ${arch} (has: ${archs})"
   done
+  # Sparkle's own executables are upstream's build and resolve their links
+  # inside the framework; only their architectures are checked here.
+  [[ "${file}" == "${CONTENTS}/Frameworks/Sparkle.framework/"* ]] && continue
   # Dependency lines are tab-indented; header lines ("file (architecture x):")
   # are not.
   while read -r dependency; do

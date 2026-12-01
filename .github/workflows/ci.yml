@@ -134,6 +134,8 @@ jobs:
           app=dist/TetherKitNext.app
           codesign --display --verbose=2 "$app" 2>&1 | sed -n '1,12p'
           for f in "$app/Contents/MacOS/"* "$app/Contents/Frameworks/"*; do
+            # Frameworks: report the binary inside (Sparkle.framework/Sparkle).
+            [ -d "$f" ] && f="$f/$(basename "$f" .framework)"
             printf '%-60s %s\n' "${f#dist/}" "$(lipo -archs "$f")"
           done
           # The daemon refuses to run outside launchd (and the legacy

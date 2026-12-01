@@ -282,6 +282,9 @@ final class AppModel {
             }
         }
         restoreKnownUpdate()
+        // Starts Sparkle (when this build is configured for it) with the user's setting.
+        SoftwareUpdater.shared.setAutomaticallyChecks(
+            !UserDefaults.standard.bool(forKey: Self.updateCheckDisabledKey))
         Task { await checkForUpdatesQuietly() }
     }
 
@@ -392,6 +395,31 @@ final class AppModel {
                 ?? .empty
         } else {
             networkState = .empty
+        }
+
+        restartHelperAfterUpdateIfNeeded()
+    }
+
+    /// After Sparkle replaced the app, the daemon still runs the old binary
+    /// (launchd does not notice). Restart it once its build differs, but never
+    /// under a running session: restarting the daemon ends the session, so in
+    /// that case the flag waits for the session to end (the usual "restart the
+    /// background component" prompt stays visible meanwhile).
+    private func restartHelperAfterUpdateIfNeeded() {
+        let defaults = UserDefaults.standard
+        let key = SoftwareUpdater.restartHelperAfterUpdateKey
+        guard defaults.bool(forKey: key), helperAvailability.isAvailable else { return }
+        guard helperVersionMismatch != nil else {
+            defaults.removeObject(forKey: key)  // the daemon already matches
+            return
+        }
+        switch status.runState {
+        case .idle, .stopped, .failed:
+            guard !isBusy else { return }
+            defaults.removeObject(forKey: key)
+            Task { await installHelper() }
+        case .starting, .running, .stopping:
+            return
         }
     }
 
@@ -882,7 +910,14 @@ final class AppModel {
     // MARK: - Checking for updates
 
     /// Manual check (the App menu "Check for Updates..."). The result pops up a dialog whether good or bad.
+    ///
+    /// Builds that update themselves hand this to Sparkle, whose dialog offers to
+    /// download, verify and install the update; others show the release page.
     func checkForUpdates() async {
+        if SoftwareUpdater.shared.isAvailable {
+            SoftwareUpdater.shared.checkForUpdates()
+            return
+        }
         guard let current = UpdateChecker.currentVersion else {
             updateCheckResult = .unavailable
             return
