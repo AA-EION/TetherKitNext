@@ -6,8 +6,8 @@
 #
 # clang-tidy (advisory) runs on the changed C++ sources and reports findings as
 # annotations without failing the run, until the existing backlog is cleared.
-# It needs a macOS runner, so it runs only on PRs that are ready for review
-# (shared-runner policy, AGENTS.md section 10).
+# It needs a macOS runner, so it runs only on PRs that are ready for review and
+# only when C++ sources changed (shared-runner policy, AGENTS.md section 10).
 #
 # clang-format 18 from Ubuntu 24.04 is pinned so CI and local runs agree:
 #   git clang-format --binary clang-format-18 --extensions c,h,cc,cpp,hpp --diff origin/main
@@ -90,17 +90,21 @@ jobs:
           done < <(git ls-files '*.c' '*.h' '*.cc' '*.cpp' '*.hpp' | grep -v '^third_party/')
           echo "### clang-format backlog: ${unformatted} of ${total} files not fully formatted" >> "$GITHUB_STEP_SUMMARY"
 
-  clang-tidy:
-    name: clang-tidy (changed files, advisory)
+  # Which C++ sources changed: decided on Linux, so the macOS job below only
+  # starts when there is something to check (docs-only or Swift-only PRs start
+  # no macOS runner; AGENTS.md section 10).
+  tidy-files:
+    name: clang-tidy file list
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft
-    runs-on: macos-26
-    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      list: ${{ steps.files.outputs.list }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
           fetch-depth: 0
-
       - name: Changed C++ sources
         id: files
         env:
@@ -111,17 +115,26 @@ jobs:
           echo "list=$files" >> "$GITHUB_OUTPUT"
           echo "Changed: ${files:-none}"
 
+  clang-tidy:
+    name: clang-tidy (changed files, advisory)
+    needs: tidy-files
+    if: needs.tidy-files.outputs.list != ''
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
       - name: Configure (compile_commands.json)
-        if: steps.files.outputs.list != ''
         run: |
           brew install --quiet llvm libusb
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug \
             -DTETHERKITNEXT_BUILD_TESTS=OFF -DTETHERKITNEXT_BUILD_BENCHMARKS=OFF
 
       - name: clang-tidy
-        if: steps.files.outputs.list != ''
         env:
-          FILES: ${{ steps.files.outputs.list }}
+          FILES: ${{ needs.tidy-files.outputs.list }}
         run: |
           tidy="$(brew --prefix llvm)/bin/clang-tidy"
           "$tidy" --version
