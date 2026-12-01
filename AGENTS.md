@@ -518,7 +518,7 @@ GitHub-hosted macOS runners are shared and scarce. GitHub's documented limit is 
 
 - `push` triggers only on `main`; branches are covered by their PR. **Never** add `push: branches: ["**"]` back: it doubled every run.
 - Concurrency groups use `github.event.pull_request.number || github.ref`, so a new push cancels the previous run of the same PR.
-- `CI result` (`ci.yml` `result` job) is the single required check: it always reports, so skipped jobs never block a merge, and failed or cancelled ones fail it.
+- `CI result` (`ci.yml` `result` job) is the single required check: it always reports, so skipped jobs never block a merge. It is an **allowlist**: only `success` and `skipped` pass. Anything else fails it, including `abandoned` (a job no runner ever picked up, seen on 2026-12-01 when the macOS queue was saturated). Never turn it back into a denylist of `failure`/`cancelled`.
 - One VM per OS: build once, run unit tests and the root `feth` gate in the same job. Don't split jobs that run on the same OS without a reason.
 
 ### 10.2 Rules for agents and contributors

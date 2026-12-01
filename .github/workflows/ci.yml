@@ -437,7 +437,8 @@ jobs:
 
   # ----------------------------------------------------------------------------
   # The one check to require in branch protection. Always reports: skipped jobs
-  # (docs-only change, draft PR) count as passed, failed or cancelled ones fail.
+  # (docs-only change, draft PR) count as passed; anything else that is not a
+  # success (failed, cancelled, abandoned for lack of a runner) fails it.
   # A draft PR therefore passes on the fast set; the full set runs when it is
   # marked ready for review, and that run is what a merge must wait for.
   # ----------------------------------------------------------------------------
@@ -456,7 +457,10 @@ jobs:
           echo "$RESULTS" | python3 -c "
           import json, os, sys
           needs = json.load(sys.stdin)
-          bad = {k: v['result'] for k, v in needs.items() if v['result'] in ('failure', 'cancelled')}
+          # Allowlist: anything but success/skipped fails, including results such as
+          # 'abandoned' (no runner ever picked the job up), so a job that never ran
+          # can never let a merge through.
+          bad = {k: v['result'] for k, v in needs.items() if v['result'] not in ('success', 'skipped')}
           for k, v in needs.items():
               print(f'{k:14} {v[\"result\"]}')
           if bad:
