@@ -1,7 +1,8 @@
 # Release: push a v* tag to publish a DMG.
 #
 #   Stable:      git tag -a v1.1.0 -m "TetherKitNext 1.1.0"        && git push origin v1.1.0
-#   Prerelease:  git tag -a v1.1.0-beta.1 -m "TetherKitNext 1.1.0 beta 1" && git push origin v1.1.0-beta.1
+#   Prerelease:  git tag -a v1.1.0-beta.1 -m "TetherKitNext 1.1.0 beta 1" && git push origin
+#     v1.1.0-beta.1
 #
 # A tag with a suffix after the version (v1.1.0-beta.1, v1.1.0-rc.1) publishes a
 # GitHub *prerelease*. Prereleases may be built without signing secrets: the
@@ -106,7 +107,7 @@ jobs:
             exit 1
           fi
 
-      # Newest Xcode *26*, deliberately not 27: a libusb built with the macOS
+      # Newest Xcode *26*, not 27: a libusb built with the macOS
       # 27 SDK segfaults during device enumeration on macOS 15 and 26 (seen in
       # CI, see AGENTS.md pitfall 33). Shipping builds stay on the 26 SDK until
       # that is understood; the xcode-27 jobs cover building on macOS 27.

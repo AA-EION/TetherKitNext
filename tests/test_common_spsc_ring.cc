@@ -16,7 +16,8 @@ using tetherkitnext::SpscRing;
 
 namespace {
 
-/// Used to verify that "the element content is really transferred in full" rather than just the index.
+/// Used to verify that "the element content is really transferred in full" rather than just the
+/// index.
 struct Payload {
   std::uint64_t sequence;
   std::uint32_t checksum;
@@ -46,7 +47,8 @@ TEST_CASE("popping an empty queue fails") {
 }
 
 TEST_CASE("pushing to a full queue fails and the whole capacity is used") {
-  // One of the design goals of the freely incrementing counters: no wasted slots. Capacity 4 should hold 4.
+  // One of the design goals of the freely incrementing counters: no wasted slots. Capacity 4 should
+  // hold 4.
   SpscRing<std::uint32_t> ring(4);
   for (std::uint32_t i = 0; i < 4; ++i) {
     CHECK(ring.TryPush(i));
@@ -70,7 +72,8 @@ TEST_CASE("FIFO order and content integrity") {
 }
 
 TEST_CASE("wrapping around repeatedly loses no data") {
-  // Capacity 4, push 1000 elements, taking one immediately after each push, forcing the indices to wrap around repeatedly.
+  // Capacity 4, push 1000 elements, taking one immediately after each push, forcing the indices to
+  // wrap around repeatedly.
   SpscRing<std::uint64_t> ring(4);
   for (std::uint64_t i = 0; i < 1000; ++i) {
     REQUIRE(ring.TryPush(i));
@@ -85,8 +88,8 @@ TEST_CASE("each index cursor sits on its own cache line") {
   SpscRing<std::uint32_t> ring(8);
   const auto& cursor = ring.Cursor();
   const auto base = reinterpret_cast<std::uintptr_t>(&cursor);
-  // SpscCursor's four indices each have alignas(kCacheLineSize),
-  // so the whole object must occupy at least 4 cache lines (plus the one for the read-only fields).
+  // SpscCursor's four indices each have alignas(kCacheLineSize), so the whole object must occupy at
+  // least 4 cache lines (plus the one for the read-only fields).
   CHECK(sizeof(tetherkitnext::SpscCursor) >= 4 * kCacheLineSize);
   CHECK(base % kCacheLineSize == 0);
 }
@@ -114,7 +117,8 @@ TEST_CASE("single producer / single consumer: nothing lost, duplicated or reorde
   while (expected < kTotal) {
     Payload out{};
     if (ring.TryPop(out)) {
-      // The order must be strictly increasing (FIFO), and the content must be self-consistent with the sequence number (no tearing).
+      // The order must be strictly increasing (FIFO), and the content must be self-consistent with
+      // the sequence number (no tearing).
       if (out.sequence != expected || out.checksum != Checksum(out.sequence)) {
         corrupted.store(true, std::memory_order_relaxed);
         break;

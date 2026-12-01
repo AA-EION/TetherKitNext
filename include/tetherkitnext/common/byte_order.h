@@ -1,15 +1,17 @@
 // Wire-format byte order reads and writes.
 //
-// The RNDIS wire format is **fixed little-endian** (the protocol originates from Windows NDIS), while fields such as
-// EtherType in the Ethernet frame header are big-endian. Both are needed, so both Le/Be families of functions are provided here.
+// The RNDIS wire format is **fixed little-endian** (the protocol originates from Windows NDIS),
+// while fields such as EtherType in the Ethernet frame header are big-endian. Both are needed, so
+// both Le/Be families of functions are provided here.
 //
 // Implementation notes:
-//   * Everything goes through std::memcpy rather than pointer casts, avoiding the undefined behavior of unaligned accesses --
-//     the start offset of an RNDIS message in the USB transfer buffer is only guaranteed to be 4-byte aligned, and
-//     the start offset of the Ethernet frame right after REMOTE_NDIS_PACKET_MSG can be arbitrary.
-//     clang optimizes "memcpy into a local variable + byteswap" into a single ldr/rev instruction,
-//     so this is a zero-cost abstraction.
-//   * std::endian is used to branch at compile time, so it is also correct on big-endian hosts (although macOS has none).
+//   * Everything goes through std::memcpy rather than pointer casts, avoiding the undefined
+//     behavior of unaligned accesses; the start offset of an RNDIS message in the USB transfer
+//     buffer is only guaranteed to be 4-byte aligned, and the start offset of the Ethernet frame
+//     right after REMOTE_NDIS_PACKET_MSG can be arbitrary. clang optimizes "memcpy into a local
+//     variable + byteswap" into a single ldr/rev instruction, so this is a zero-cost abstraction.
+//   * std::endian is used to branch at compile time, so it is also correct on big-endian hosts
+//     (although macOS has none).
 #pragma once
 
 #include <bit>
@@ -65,7 +67,8 @@ inline void StoreBe(std::byte* dst, T value) noexcept {
   std::memcpy(dst, &value, sizeof(T));
 }
 
-// Convenience aliases for common widths, so protocol-parsing code reads closer to the field types in the spec documents.
+// Convenience aliases for common widths, so protocol-parsing code reads closer to the field types
+// in the spec documents.
 [[nodiscard]] inline std::uint16_t LoadLe16(const std::byte* p) noexcept {
   return LoadLe<std::uint16_t>(p);
 }

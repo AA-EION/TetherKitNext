@@ -1,7 +1,8 @@
 // TetherKitNext command-line entry point.
 //
-// Responsibilities are deliberately kept thin: parse arguments -> assemble RuntimeConfig -> hand to core::Runtime ->
-// handle signals. All substantive logic is in the library, so that it can be covered by unit tests.
+// Responsibilities are kept thin: parse arguments -> assemble RuntimeConfig -> hand to
+// core::Runtime -> handle signals. All substantive logic is in the library, so that it can be
+// covered by unit tests.
 #include <signal.h>  // NOLINT(modernize-deprecated-headers) -- sigaction is only in this header
 #include <unistd.h>
 
@@ -33,11 +34,12 @@ using tetherkitnext::Tr;
 
 /// Global shutdown flag.
 ///
-/// Process-level signal state is inherently global and unavoidable; after using a lock-free atomic to guarantee safety, it is not wrapped further.
+/// Process-level signal state is inherently global and unavoidable; after using a lock-free atomic
+/// to guarantee safety, it is not wrapped further.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
 /// **In a signal handler only volatile sig_atomic_t or lock-free atomics may be touched**; locking,
-/// allocating memory or logging must never be done -- none of those are async-signal-safe. Here only one atomic is written,
-/// and the real shutdown is performed by the main thread after it sees it.
+/// allocating memory or logging must never be done; none of those are async-signal-safe. Here only
+/// one atomic is written, and the real shutdown is performed by the main thread after it sees it.
 std::atomic<bool> g_stop_requested{false};
 
 extern "C" void HandleSignal(int /*signal_number*/) {
@@ -51,10 +53,10 @@ extern "C" void HandleSignal(int /*signal_number*/) {
 [[nodiscard]] Status InstallSignalHandlers() {
   struct sigaction action{};
   action.sa_handler = &HandleSignal;
-  // Note: on macOS sigemptyset is a **macro** (#define sigemptyset(set) (*(set)=0,0)),
-  // so it cannot be written as ::sigemptyset -- a macro name cannot be scope-qualified.
+  // Note: on macOS sigemptyset is a **macro** (#define sigemptyset(set) (*(set)=0,0)), so it cannot
+  // be written as ::sigemptyset; a macro name cannot be scope-qualified.
   sigemptyset(&action.sa_mask);
-  // Deliberately **not setting** SA_RESTART: we want signals to interrupt blocking system calls (such as BPF's
+  // **Not setting** SA_RESTART: we want signals to interrupt blocking system calls (such as BPF's
   // read()), giving threads a chance to see the shutdown flag.
   action.sa_flags = 0;
 
@@ -65,7 +67,8 @@ extern "C" void HandleSignal(int /*signal_number*/) {
     }
   }
 
-  // Ignore SIGPIPE: writing to a closed BPF descriptor triggers it, and the default behavior is to terminate the process.
+  // Ignore SIGPIPE: writing to a closed BPF descriptor triggers it, and the default behavior is to
+  // terminate the process.
   struct sigaction ignore{};
   ignore.sa_handler = SIG_IGN;
   sigemptyset(&ignore.sa_mask);
@@ -81,8 +84,9 @@ extern "C" void HandleSignal(int /*signal_number*/) {
 
 /// Writes a message without arguments to stdout as-is.
 ///
-/// fwrite is used instead of fputs: the string_view returned by `Text()` points to a literal in the table,
-/// which in practice does carry a NUL, but string_view's contract does not include that; do not form bad habits.
+/// fwrite is used instead of fputs: the string_view returned by `Text()` points to a literal in the
+/// table, which in practice does carry a NUL, but string_view's contract does not include that; do
+/// not form bad habits.
 void PrintText(Msg id) {
   const std::string_view text = Text(id);
   std::fwrite(text.data(), 1, text.size(), stdout);
@@ -94,14 +98,15 @@ void PrintUsage() {
 
 /// Picks out `--lang` and makes it take effect **before** the arguments are formally parsed.
 ///
-/// Why scan separately: the help text, and the errors produced during parsing itself, must all use the language the user wants.
-/// By the time ParseArguments reaches `--lang` in order, the error messages of the earlier options
-/// have already been emitted in the old language.
+/// Why scan separately: the help text, and the errors produced during parsing itself, must all use
+/// the language the user wants. By the time ParseArguments reaches `--lang` in order, the error
+/// messages of the earlier options have already been emitted in the old language.
 ///
-/// Only the `--lang <value>` form is recognized (none of the project's options support `--opt=value`, and no exception is made
-/// here, otherwise ParseArguments would treat `--lang=en` as an unknown option, which is more confusing).
-/// When the value is illegal no error is reported here, leaving it to ParseArguments to report -- by then the error itself is already in
-/// the language the user wants.
+/// Only the `--lang <value>` form is recognized (none of the project's options support
+/// `--opt=value`, and no exception is made here, otherwise ParseArguments would treat `--lang=en`
+/// as an unknown option, which is more confusing). When the value is illegal no error is reported
+/// here, leaving it to ParseArguments to report; by then the error itself is already in the
+/// language the user wants.
 void ApplyLanguageOption(int argc, char** argv) {
   for (int i = 1; i + 1 < argc; ++i) {
     if (std::string_view{argv[i]} != "--lang") {
@@ -126,8 +131,8 @@ void ApplyLanguageOption(int argc, char** argv) {
   return value;
 }
 
-/// A number no larger than `maximum`. Silently truncating would act on the wrong value
-/// (e.g. `--vid 10002` as 0x0002, or a KiB size that wraps to a tiny buffer).
+/// A number no larger than `maximum`. Silently truncating would act on the wrong value (e.g. `--vid
+/// 10002` as 0x0002, or a KiB size that wraps to a tiny buffer).
 [[nodiscard]] Result<std::uint32_t> ParseBoundedUint(std::string_view text, std::uint32_t maximum,
                                                      int base = 10) {
   TETHERKITNEXT_ASSIGN_OR_RETURN(const auto value, ParseUint(text, base));
@@ -272,8 +277,9 @@ struct ParsedArguments {
       continue;
     }
     if (argument == "--lang") {
-      // The value has already taken effect before parsing began via ApplyLanguageOption (so even this round's error messages
-      // are in the target language). Here we only consume it and re-check the spelling.
+      // The value has already taken effect before parsing began via ApplyLanguageOption (so even
+      // this round's error messages are in the target language). Here we only consume it and
+      // re-check the spelling.
       TETHERKITNEXT_ASSIGN_OR_RETURN(const auto text, take_value(i, argument));
       Language ignored{};
       if (!tetherkitnext::ParseLanguage(text, &ignored)) {
@@ -314,8 +320,9 @@ struct ParsedArguments {
 }  // namespace
 
 int main(int argc, char** argv) {
-  // The language must be settled before **any** output. Infer from the environment first, then let an explicit --lang override --
-  // so that even the errors reported by argument parsing itself are in the language the user wants.
+  // The language must be settled before **any** output. Infer from the environment first, then let
+  // an explicit --lang override, so that even the errors reported by argument parsing itself are in
+  // the language the user wants.
   tetherkitnext::SetLanguage(tetherkitnext::DetectLanguageFromEnvironment());
   ApplyLanguageOption(argc, argv);
 
@@ -364,9 +371,10 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  // A signal handler can only set an atomic (the only async-signal-safe approach), so someone needs to relay it
-  // to the runtime. A lightweight watcher thread is used rather than having Runtime read a process-level global directly --
-  // this way Runtime depends on no global state, which makes testing easier.
+  // A signal handler can only set an atomic (the only async-signal-safe approach), so someone needs
+  // to relay it to the runtime. A lightweight watcher thread is used rather than having Runtime
+  // read a process-level global directly; this way Runtime depends on no global state, which makes
+  // testing easier.
   std::thread signal_watcher([&runtime] {
     while (!g_stop_requested.load(std::memory_order_acquire)) {
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -375,19 +383,20 @@ int main(int argc, char** argv) {
     (*runtime)->RequestStop();
   });
 
-  // The control loop runs on Runtime's own thread (see the threading model explanation in core/runtime.h),
-  // and the main thread only needs to park here waiting for it to finish.
+  // The control loop runs on Runtime's own thread (see the threading model explanation in
+  // core/runtime.h), and the main thread only needs to park here waiting for it to finish.
   (*runtime)->WaitUntilStopped();
 
-  // The control loop may have exited because of an internal fatal error (rather than receiving a signal),
-  // in which case the watcher thread must also be made to finish.
+  // The control loop may have exited because of an internal fatal error (rather than receiving a
+  // signal), in which case the watcher thread must also be made to finish.
   g_stop_requested.store(true, std::memory_order_release);
   signal_watcher.join();
 
   (*runtime)->Stop();
 
-  // The startup sequence runs asynchronously, and failure does not show up in the return value of Start() -- take it from the snapshot.
-  // The runtime has already logged the error content; here we only carry the exit code out, so scripts can tell.
+  // The startup sequence runs asynchronously, and failure does not show up in the return value of
+  // Start(); take it from the snapshot. The runtime has already logged the error content; here we
+  // only carry the exit code out, so scripts can tell.
   const auto snapshot = (*runtime)->Snapshot();
   return snapshot.fatal_message.empty() ? 0 : 1;
 }

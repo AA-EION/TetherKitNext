@@ -20,7 +20,8 @@ constexpr std::uint8_t kUnionFunctionalSubtype = 0x06;
 /// CDC ACM functional descriptor subtype (used to recognize real cdc-acm modems).
 constexpr std::uint8_t kAcmFunctionalSubtype = 0x02;
 
-/// The hard-coded interface numbers of the Android quirk (consistent with Linux's android_rndis_quirk).
+/// The hard-coded interface numbers of the Android quirk (consistent with Linux's
+/// android_rndis_quirk).
 constexpr std::uint8_t kAndroidQuirkControlInterface = 0;
 constexpr std::uint8_t kAndroidQuirkDataInterface = 1;
 
@@ -40,7 +41,8 @@ constexpr std::uint8_t kAndroidQuirkDataInterface = 1;
   const std::uint8_t* cursor = descriptor.extra;
   int remaining = descriptor.extra_length;
 
-  // The generic format of a CDC functional descriptor chain: [bLength][bDescriptorType][bDescriptorSubtype][...]
+  // The generic format of a CDC functional descriptor chain:
+  // [bLength][bDescriptorType][bDescriptorSubtype][...]
   while (remaining >= 3) {
     const std::uint8_t length = cursor[0];
     if (length < 3 || length > remaining) {
@@ -57,11 +59,12 @@ constexpr std::uint8_t kAndroidQuirkDataInterface = 1;
   return nullptr;
 }
 
-/// Judges whether it is a "fake RNDIS" -- a real CDC ACM modem.
+/// Judges whether it is a "fake RNDIS"; a real CDC ACM modem.
 ///
-/// Criterion: class == 0x02 with an ACM functional descriptor carrying a **non-zero** bmCapabilities.
-/// **This check can only apply to class == 0x02** -- the RNDIS function of the wireless class (0xE0)
-/// repurposes the bmCapabilities field for its own use, and applying this rule to it would misjudge real RNDIS.
+/// Criterion: class == 0x02 with an ACM functional descriptor carrying a **non-zero**
+/// bmCapabilities. **This check can only apply to class == 0x02**; the RNDIS function of the
+/// wireless class (0xE0) repurposes the bmCapabilities field for its own use, and applying this
+/// rule to it would misjudge real RNDIS.
 [[nodiscard]] bool LooksLikeRealAcmModem(const ::libusb_interface_descriptor& descriptor) {
   if (descriptor.bInterfaceClass != 0x02) {
     return false;
@@ -89,7 +92,8 @@ constexpr std::uint8_t kAndroidQuirkDataInterface = 1;
   return true;
 }
 
-/// Whether a given interface number exists in a configuration and its signature is an RNDIS data interface.
+/// Whether a given interface number exists in a configuration and its signature is an RNDIS data
+/// interface.
 [[nodiscard]] bool HasDataInterface(const ::libusb_config_descriptor& config,
                                     std::uint8_t interface_number) {
   for (std::uint8_t i = 0; i < config.bNumInterfaces; ++i) {
@@ -152,7 +156,8 @@ Result<std::vector<DeviceCandidate>> FindRndisDevices(const Context& context,
       continue;
     }
 
-    // Look for the RNDIS communications interface configuration by configuration. Most devices have only one configuration, but there are exceptions.
+    // Look for the RNDIS communications interface configuration by configuration. Most devices have
+    // only one configuration, but there are exceptions.
     for (std::uint8_t config_index = 0; config_index < device_descriptor.bNumConfigurations;
          ++config_index) {
       ::libusb_config_descriptor* config = nullptr;
@@ -194,10 +199,10 @@ Result<std::vector<DeviceCandidate>> FindRndisDevices(const Context& context,
             resolved = true;
           }
 
-          // Android quirk: on many Android devices the CDC Union points to a nonexistent interface number,
-          // or there is no CDC functional descriptor at all. In this case Linux's android_rndis_quirk
-          // hard-codes "interface 0 = control, interface 1 = data", and requires that the probed
-          // communications interface really is 0. We do the same here.
+          // Android quirk: on many Android devices the CDC Union points to a nonexistent interface
+          // number, or there is no CDC functional descriptor at all. In this case Linux's
+          // android_rndis_quirk hard-codes "interface 0 = control, interface 1 = data", and
+          // requires that the probed communications interface really is 0. We do the same here.
           if (!resolved && candidate.control_interface == kAndroidQuirkControlInterface &&
               HasDataInterface(*config, kAndroidQuirkDataInterface)) {
             candidate.data_interface = kAndroidQuirkDataInterface;
@@ -211,9 +216,10 @@ Result<std::vector<DeviceCandidate>> FindRndisDevices(const Context& context,
             continue;
           }
 
-          // DEBUG rather than INFO: enumeration is called periodically (the GUI scans every 2 seconds),
-          // and at INFO level this line would flood the log with a whole column of repeats. "What was found" is
-          // left to the caller to decide how to present -- the CLI prints the list itself, and the GUI shows it in the device card.
+          // DEBUG rather than INFO: enumeration is called periodically (the GUI scans every 2
+          // seconds), and at INFO level this line would flood the log with a whole column of
+          // repeats. "What was found" is left to the caller to decide how to present; the CLI
+          // prints the list itself, and the GUI shows it in the device card.
           TETHERKITNEXT_DEBUG_TR(
               Msg::kUsbDeviceFound, candidate.Describe(), candidate.control_interface,
               candidate.data_interface, signature.interface_class, signature.interface_subclass,
@@ -246,7 +252,8 @@ Result<std::unique_ptr<Device>> Device::Open(const Context& context,
   const std::unique_ptr<::libusb_device*, void (*)(::libusb_device**)> list_guard(
       raw_list, [](::libusb_device** list) { ::libusb_free_device_list(list, 1); });
 
-  // Locate the device by bus + address (more precise than VID:PID, and can distinguish multiple devices of the same model).
+  // Locate the device by bus + address (more precise than VID:PID, and can distinguish multiple
+  // devices of the same model).
   ::libusb_device* target = nullptr;
   for (ssize_t index = 0; index < count; ++index) {
     if (::libusb_get_bus_number(raw_list[index]) == candidate.bus_number &&
@@ -271,10 +278,12 @@ Result<std::unique_ptr<Device>> Device::Open(const Context& context,
         Error::FromLibUsb(open_rc, Tr(Msg::kUsbOpenFailed, device->description_)));
   }
 
-  // **Deliberately not calling libusb_set_auto_detach_kernel_driver** -- see the header explanation:
-  // on macOS it triggers a destructive re-enumeration of the whole device, while nobody occupies the RNDIS interface to begin with.
+  // **Not calling libusb_set_auto_detach_kernel_driver**: see the header explanation: on macOS it
+  // triggers a destructive re-enumeration of the whole device, while nobody occupies the RNDIS
+  // interface to begin with.
 
-  // Claim the two interfaces. The communications interface comes first, because the control channel uses it.
+  // Claim the two interfaces. The communications interface comes first, because the control channel
+  // uses it.
   const auto claim = [&device](std::uint8_t interface_number, std::string_view role,
                                bool& claimed_flag) -> Status {
     const int rc = ::libusb_claim_interface(device->handle_, interface_number);
@@ -326,10 +335,11 @@ Device::~Device() {
   }
   // Order: release interfaces -> close handle.
   //
-  // WARNING: Precondition: all asynchronous transfers must already be fully reclaimed. libusb_close **will not** reclaim
-  // in-flight transfers for you (it just nulls dev_handle and prints a log), and afterwards IOKit aborts will still make
-  // callbacks run on libusb's internal thread -- if the transfer has been freed by then it is a UAF.
-  // Guaranteeing this is TransferPool's responsibility; see its Shutdown().
+  // WARNING: Precondition: all asynchronous transfers must already be fully reclaimed. libusb_close
+  // **will not** reclaim in-flight transfers for you (it just nulls dev_handle and prints a log),
+  // and afterwards IOKit aborts will still make callbacks run on libusb's internal thread; if the
+  // transfer has been freed by then it is a UAF. Guaranteeing this is TransferPool's
+  // responsibility; see its Shutdown().
   if (data_interface_claimed_) {
     ::libusb_release_interface(handle_, candidate_.data_interface);
   }
@@ -386,7 +396,8 @@ Status Device::ResolveEndpoints(const ::libusb_config_descriptor& config) {
   if (bulk_max_packet_size_ == 0) {
     return std::unexpected(Error::Generic(Tr(Msg::kUsbBulkMaxPacketSizeZero)));
   }
-  // A missing interrupt endpoint is legal: Linux's host driver ignores it entirely and polls the control endpoint instead.
+  // A missing interrupt endpoint is legal: Linux's host driver ignores it entirely and polls the
+  // control endpoint instead.
   return Ok();
 }
 
@@ -423,7 +434,8 @@ Status Device::ClearHalt(std::uint8_t endpoint) {
 UsbControlChannel::UsbControlChannel(Device& device, std::uint32_t timeout_millis)
     : device_(&device), timeout_millis_(timeout_millis) {
   response_buffer_.resize(rndis::kControlBufferBytes);
-  // The buffer takes the endpoint's actual wMaxPacketSize (RNDIS notifications are 8 bytes, but do not hard-code this value).
+  // The buffer takes the endpoint's actual wMaxPacketSize (RNDIS notifications are 8 bytes, but do
+  // not hard-code this value).
   notification_buffer_.resize(
       std::max<std::size_t>(rndis::kNotificationBytes, device.InterruptMaxPacketSize()));
 }
@@ -440,7 +452,8 @@ UsbControlChannel::~UsbControlChannel() {
 // Asynchronous interrupt notification listening
 //
 // See the explanation in device.h: a synchronous interrupt transfer blocks forever on macOS,
-// because darwin uses ReadPipeAsync (the no-timeout variant), and the timeout parameter is not honored.
+// because darwin uses ReadPipeAsync (the no-timeout variant), and the timeout parameter is not
+// honored.
 // =============================================================================
 
 Status UsbControlChannel::StartNotificationListener() {
@@ -457,8 +470,9 @@ Status UsbControlChannel::StartNotificationListener() {
     return std::unexpected(Error::Generic(Tr(Msg::kUsbAllocInterruptTransferFailed)));
   }
 
-  // Pass timeout 0: the interrupt endpoint is "only comes when something happens" anyway, and waiting forever is exactly the semantics we want.
-  // It will not hang any thread here -- the completion callback runs on the libusb event thread.
+  // Pass timeout 0: the interrupt endpoint is "only comes when something happens" anyway, and
+  // waiting forever is exactly the semantics we want. It will not hang any thread here; the
+  // completion callback runs on the libusb event thread.
   ::libusb_fill_interrupt_transfer(
       notification_transfer_, device_->Handle(), device_->InterruptInEndpoint(),
       reinterpret_cast<unsigned char*>(notification_buffer_.data()),
@@ -488,8 +502,9 @@ void UsbControlChannel::StopNotificationListener() {
     }
   }
 
-  // Wait for the callback to come back. WARNING: same as for the data channel: **this function must not be called from the libusb event thread**,
-  // otherwise it is waiting on itself. After a timeout the transfer is not freed (better to leak than to use-after-free).
+  // Wait for the callback to come back. WARNING: same as for the data channel: **this function must
+  // not be called from the libusb event thread**, otherwise it is waiting on itself. After a
+  // timeout the transfer is not freed (better to leak than to use-after-free).
   constexpr int kMaxWaitMillis = 2000;
   for (int waited = 0;
        notification_in_flight_.load(std::memory_order_acquire) && waited < kMaxWaitMillis;
@@ -498,7 +513,7 @@ void UsbControlChannel::StopNotificationListener() {
   }
   if (notification_in_flight_.load(std::memory_order_acquire)) {
     TETHERKITNEXT_ERROR_TR(Msg::kUsbInterruptReclaimTimeout);
-    notification_transfer_ = nullptr;  // deliberate leak
+    notification_transfer_ = nullptr;  // leak
   }
 }
 
@@ -530,8 +545,9 @@ void UsbControlChannel::OnNotificationComplete() noexcept {
       break;
 
     case LIBUSB_TRANSFER_STALL:
-      // Interrupt endpoint STALL: clear it and continue. If it cannot be cleared, give up listening and degrade to polling the control endpoint
-      // (Linux's host driver does not use the interrupt endpoint at all, so this is not fatal).
+      // Interrupt endpoint STALL: clear it and continue. If it cannot be cleared, give up listening
+      // and degrade to polling the control endpoint (Linux's host driver does not use the interrupt
+      // endpoint at all, so this is not fatal).
       if (const auto status = device_->ClearHalt(device_->InterruptInEndpoint()); !status) {
         TETHERKITNEXT_WARN_TR(Msg::kUsbInterruptHaltClearFailed, status.error().ToString());
         resubmit = false;
@@ -579,7 +595,8 @@ Status UsbControlChannel::SendMessage(std::span<const std::byte> message) {
 }
 
 Result<std::span<const std::byte>> UsbControlChannel::ReceiveMessage() {
-  // Zero before every read: the device may write only part of it, and leftover old data would make the parser read phantom fields.
+  // Zero before every read: the device may write only part of it, and leftover old data would make
+  // the parser read phantom fields.
   std::memset(response_buffer_.data(), 0, response_buffer_.size());
 
   // GET_ENCAPSULATED_RESPONSE: bmRequestType=0xA1 (IN|Class|Interface),
@@ -595,9 +612,9 @@ Result<std::span<const std::byte>> UsbControlChannel::ReceiveMessage() {
         Error::FromLibUsb(transferred, Tr(Msg::kUsbGetEncapsulatedFailed)));
   }
 
-  // Spec: when the device has no valid response yet it returns **1 byte of 0x00**, rather than a STALL.
-  // So any result shorter than an RNDIS message header (8 bytes) is always treated as "not ready yet",
-  // and an empty view is returned for the caller to retry -- this is **not** an error.
+  // Spec: when the device has no valid response yet it returns **1 byte of 0x00**, rather than a
+  // STALL. So any result shorter than an RNDIS message header (8 bytes) is always treated as "not
+  // ready yet", and an empty view is returned for the caller to retry; this is **not** an error.
   if (static_cast<std::uint32_t>(transferred) < rndis::kMessageHeaderBytes) {
     return std::span<const std::byte>{};
   }
@@ -610,8 +627,9 @@ rndis::NotificationResult UsbControlChannel::WaitForNotification(std::uint32_t t
     return rndis::NotificationResult::kNotSupported;
   }
 
-  // Only check (and consume) the atomic flag set by the event thread. **Never enter libusb's wait path** --
-  // that is exactly the cause of the control thread hanging (see the explanation in device.h).
+  // Only check (and consume) the atomic flag set by the event thread. **Never enter libusb's wait
+  // path**: that is exactly the cause of the control thread hanging (see the explanation in
+  // device.h).
   if (notification_pending_.exchange(false, std::memory_order_acq_rel)) {
     return rndis::NotificationResult::kResponseAvailable;
   }
@@ -619,8 +637,9 @@ rndis::NotificationResult UsbControlChannel::WaitForNotification(std::uint32_t t
     return rndis::NotificationResult::kTimeout;
   }
 
-  // When it needs to wait a while, poll this flag with our own small-step sleeps rather than letting libusb do the waiting.
-  // This way the worst case is only waiting an extra 1 ms, and it never blocks forever.
+  // When it needs to wait a while, poll this flag with our own small-step sleeps rather than
+  // letting libusb do the waiting. This way the worst case is only waiting an extra 1 ms, and it
+  // never blocks forever.
   for (std::uint32_t waited = 0; waited < timeout_millis; ++waited) {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
     if (notification_pending_.exchange(false, std::memory_order_acq_rel)) {

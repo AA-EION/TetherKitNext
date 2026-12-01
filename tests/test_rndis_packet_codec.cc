@@ -1,11 +1,15 @@
-// Unit tests of REMOTE_NDIS_PACKET_MSG encoding/decoding -- the line of defense for data hot path correctness.
+// Unit tests of REMOTE_NDIS_PACKET_MSG encoding/decoding: the line of defense for data hot path
+// correctness.
 //
 // Key coverage:
-//   1. The DataOffset base point is message start +8 (encoding writes 36, decoding locates by 8+36);
-//   2. Alignment rules for multi-packet aggregation: padding is attributed to the **previous** message's MessageLength,
-//      and the last message has no external padding;
-//   3. ZLP avoidance: pad 1 byte when the transfer length is exactly an integer multiple of the endpoint's max packet size;
-//   4. Decoding must tolerate trailing padding (otherwise every full transfer would give a false report once);
+//   1. The DataOffset base point is message start +8 (encoding writes 36, decoding locates by
+//     8+36);
+//   2. Alignment rules for multi-packet aggregation: padding is attributed to the **previous**
+//      message's MessageLength, and the last message has no external padding;
+//   3. ZLP avoidance: pad 1 byte when the transfer length is exactly an integer multiple of the
+//     endpoint's max packet size;
+//   4. Decoding must tolerate trailing padding (otherwise every full transfer would give a false
+//     report once);
 //   5. All malformed inputs are recognized as kMalformed without reading out of bounds.
 #include <array>
 #include <cstddef>
@@ -169,9 +173,9 @@ TEST_CASE(
                              {.max_transfer_bytes = 8192, .max_messages = 3, .alignment_bytes = 8},
                              512);
 
-  // Frame length 61 -> message length 44+61 = 105. 105 is not a multiple of 8, and rounds up to 112 (14x8),
-  // so 7 bytes of padding are needed before the next message, and those 7 bytes must be swallowed into the **first** message's
-  // MessageLength.
+  // Frame length 61 -> message length 44+61 = 105. 105 is not a multiple of 8, and rounds up to 112
+  // (14x8), so 7 bytes of padding are needed before the next message, and those 7 bytes must be
+  // swallowed into the **first** message's MessageLength.
   REQUIRE(writer.TryAppend(MakeFrame(61, 0xA0)));
   REQUIRE(writer.TryAppend(MakeFrame(70, 0xB0)));
   REQUIRE(writer.TryAppend(MakeFrame(64, 0xC0)));
@@ -181,8 +185,8 @@ TEST_CASE(
   CHECK(LoadLe32(transfer.data() + kMessageLengthOffset) == 112);
   CHECK(112 % 8 == 0);
 
-  // The second message starts at 112: 44+70 = 114 -> cumulative 226, rounded up to 232,
-  // so the second message's MessageLength is extended to 114 + 6 = 120.
+  // The second message starts at 112: 44+70 = 114 -> cumulative 226, rounded up to 232, so the
+  // second message's MessageLength is extended to 114 + 6 = 120.
   CHECK(LoadLe32(transfer.data() + 112 + kMessageLengthOffset) == 120);
   CHECK((112 + 120) % 8 == 0);
 
@@ -283,7 +287,8 @@ TEST_CASE("decode one frame: data is at 8 + DataOffset") {
 }
 
 TEST_CASE("decode: data not right after the header (DataOffset above 36)") {
-  // The device is entirely free to leave a gap between the header and the data; the decoder must follow DataOffset.
+  // The device is entirely free to leave a gap between the header and the data; the decoder must
+  // follow DataOffset.
   constexpr std::uint32_t kGap = 16;
   constexpr std::uint32_t kFrameLength = 100;
   const std::uint32_t message_length = kPacketMsgHeaderBytes + kGap + kFrameLength;
@@ -297,7 +302,8 @@ TEST_CASE("decode: data not right after the header (DataOffset above 36)") {
 }
 
 TEST_CASE("decode: tolerates 1 trailing byte of ZLP padding") {
-  // This tolerance is required -- otherwise every full transfer would falsely report one malformed message.
+  // This tolerance is required: otherwise every full transfer would falsely report one malformed
+  // message.
   std::vector<std::byte> transfer(kPacketMsgHeaderBytes + 64 + 1);
   WritePacketMessage(transfer, MakeFrame(64, 0x44), kPacketInlineDataOffset,
                      kPacketMsgHeaderBytes + 64, 64);
@@ -393,7 +399,8 @@ TEST_CASE("decode malformed input: every case is detected without reading out of
 }
 
 TEST_CASE("decode: frames decoded before a malformed one are kept") {
-  // Required behavior when a real device has a bug: the first 2 frames must not be dropped just because the 3rd message is bad.
+  // Required behavior when a real device has a bug: the first 2 frames must not be dropped just
+  // because the 3rd message is bad.
   std::array<std::byte, 8192> transfer{};
   PacketMessageWriter writer(transfer,
                              {.max_transfer_bytes = 8192, .max_messages = 3, .alignment_bytes = 1},
@@ -403,8 +410,8 @@ TEST_CASE("decode: frames decoded before a malformed one are kept") {
   REQUIRE(writer.TryAppend(MakeFrame(64, 0x03)));
   const std::uint32_t total = writer.Finish();
 
-  // Corrupt the type field of the third message.
-  // With 1-byte alignment messages are laid out back to back, and the third message's offset is the sum of the first two.
+  // Corrupt the type field of the third message. With 1-byte alignment messages are laid out back
+  // to back, and the third message's offset is the sum of the first two.
   const std::size_t third_offset = std::size_t{2} * (kPacketMsgHeaderBytes + 64);
   StoreLe32(transfer.data() + third_offset + kMessageTypeOffset, 0xDEAD'BEEFU);
 

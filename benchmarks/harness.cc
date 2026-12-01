@@ -65,7 +65,8 @@ std::string FormatThroughput(const Result& result) {
   return buffer.data();
 }
 
-/// Adds an exclamation mark when dispersion exceeds 30%, hinting to the reader that this measurement was disturbed by the environment.
+/// Adds an exclamation mark when dispersion exceeds 30%, hinting to the reader that this
+/// measurement was disturbed by the environment.
 std::string FormatSpread(const Result& result) {
   std::array<char, 32> buffer{};
   const double spread = result.Spread();
@@ -102,7 +103,8 @@ void PrintMarkdownReport(const std::vector<Result>& results, std::string_view ti
 
   std::string current_group;
   for (const Result& result : results) {
-    // Within the same group, show the group name only in the first row, which makes the table easier to read.
+    // Within the same group, show the group name only in the first row, which makes the table
+    // easier to read.
     const std::string group_cell = result.group == current_group ? "" : result.group;
     if (!group_cell.empty()) {
       current_group = result.group;

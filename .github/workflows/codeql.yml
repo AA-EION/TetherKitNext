@@ -4,7 +4,7 @@
 # unpinned actions and an autobuild that cannot build this project. Results appear under
 # Security › Code scanning.
 #
-# Toolchain: macOS 26 + Xcode 26 on purpose. CodeQL cannot trace builds on
+# Toolchain: macOS 26 + Xcode 26. CodeQL cannot trace builds on
 # macOS 27 / Xcode 27 or analyze Swift 6.4 (GitHub changelog 2026-10-19,
 # "CodeQL changes for macOS 27, Xcode 27 and Swift 6.4"); Xcode 26 ships
 # Swift 6.3, which CodeQL supports.

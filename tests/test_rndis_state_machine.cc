@@ -1,8 +1,9 @@
 // Unit tests of the RNDIS state machine.
 //
-// The state machine is the most logically complex part of the whole protocol implementation, and many of its paths are extremely hard to reproduce on real hardware
-// (device cut-in pushes, keepalive failures, replay required after a reset). Here MockControlChannel plays
-// the device side, covering all of these paths.
+// The state machine is the most logically complex part of the whole protocol implementation, and
+// many of its paths are extremely hard to reproduce on real hardware (device cut-in pushes,
+// keepalive failures, replay required after a reset). Here MockControlChannel plays the device
+// side, covering all of these paths.
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -17,8 +18,8 @@
 #include "tetherkitnext/rndis/state_machine.h"
 
 // Same reason as the same-named helper in test_net_link.cc: writing directly inside REQUIRE_MESSAGE
-// `r ? "" : r.error().ToString()` does not compile -- doctest's MessageBuilder swallows
-// the whole ternary expression into the stream and then tries to convert it to bool.
+// `r ? "" : r.error().ToString()` does not compile: doctest's MessageBuilder swallows the whole
+// ternary expression into the stream and then tries to convert it to bool.
 namespace {
 template <typename T>
 std::string Why(const T& result) {
@@ -92,7 +93,7 @@ TEST_CASE("full startup: reaches kDataInitialized and reports the negotiated par
   CHECK(observer.parameters_snapshot.max_packets_per_message == 1);
   CHECK(observer.parameters_snapshot.tx_alignment_bytes == 1);
 
-  // Got the device MAC -- this is the address the host-side feth is to use.
+  // Got the device MAC: this is the address the host-side feth is to use.
   CHECK(machine.Info().has_permanent_address);
   CHECK(machine.Info().permanent_address == kDeviceMac);
   CHECK(machine.Info().LinkSpeedMbps() == doctest::Approx(480.0));
@@ -112,14 +113,15 @@ TEST_CASE("startup message order: INITIALIZE first, the packet-filter SET last")
   REQUIRE_FALSE(channel.SentMessages().empty());
   // The first must be INITIALIZE_MSG.
   CHECK(channel.SentMessageType(0) == ToRaw(MessageType::kInitialize));
-  // The last must be SET (packet filter) -- only it puts the device into data-initialized.
+  // The last must be SET (packet filter), only it puts the device into data-initialized.
   const std::size_t last = channel.SentMessages().size() - 1;
   CHECK(channel.SentMessageType(last) == ToRaw(MessageType::kSet));
 
   // Only one INITIALIZE was sent, with no repeats.
   CHECK(channel.CountSent(MessageType::kInitialize) == 1);
 
-  // The packet filter value set must be the one we requested (DIRECTED|BROADCAST|ALL_MULTICAST|PROMISCUOUS).
+  // The packet filter value set must be the one we requested
+  // (DIRECTED|BROADCAST|ALL_MULTICAST|PROMISCUOUS).
   std::uint32_t filter = 0;
   REQUIRE(channel.FindSetUint32(Oid::kGenCurrentPacketFilter, filter));
   CHECK(filter == kDefaultPacketFilter);
@@ -147,7 +149,8 @@ TEST_CASE(
   bool saw_variable = false;
   for (const auto& [oid, length] : query_oid_and_length) {
     if (IsVariableLengthOid(static_cast<Oid>(oid))) {
-      // Passing a non-zero length for a variable-length OID gets rejected by the ActiveSync implementation.
+      // Passing a non-zero length for a variable-length OID gets rejected by the ActiveSync
+      // implementation.
       CHECK_MESSAGE(length == 0, "variable-length OID " << OidName(oid) << " must have length 0");
       saw_variable = true;
     } else {
@@ -182,7 +185,7 @@ TEST_CASE("no permanent MAC is fatal and sends HALT") {
       return;
     }
     if (type == ToRaw(MessageType::kQuery)) {
-      // All QUERYs reply unsupported -- including the permanent MAC.
+      // All QUERYs reply unsupported, including the permanent MAC.
       mock.EnqueueResponse(
           MakeQueryComplete(request_id, {}, ToRaw(StatusCode::kNotSupported)));
     }
@@ -231,7 +234,7 @@ TEST_CASE("a non-Ethernet medium is rejected") {
 }
 
 TEST_CASE("an INDICATE_STATUS while waiting for a response does not break request matching") {
-  // This is a path that is very common on real hardware but extremely hard to reproduce on purpose.
+  // This is a path that is very common on real hardware but extremely hard to reproduce on demand.
   MockControlChannel channel;
   channel.SetRequestHandler([](std::span<const std::byte> request, MockControlChannel& mock) {
     const std::uint32_t type = LoadLe32(request.data() + kMessageTypeOffset);
@@ -253,16 +256,18 @@ TEST_CASE("an INDICATE_STATUS while waiting for a response does not break reques
   // The cut-in message must be consumed and not pile up in the queue crowding out later responses.
   CHECK(channel.PendingResponseCount() == 0);
 
-  // About link events: link state is **edge-triggered**. The initial state assumed internally at startup is
-  // "not connected", so a MEDIA_DISCONNECT matches the current understanding -> correctly produces no event
-  // (deduplication). Afterwards QUERY OID_GEN_MEDIA_CONNECT_STATUS returns 0 (connected),
-  // which is the newer, authoritative state, so Start() reports "connected" once at the end.
+  // About link events: link state is **edge-triggered**. The initial state assumed internally at
+  // startup is "not connected", so a MEDIA_DISCONNECT matches the current understanding ->
+  // correctly produces no event (deduplication). Afterwards QUERY OID_GEN_MEDIA_CONNECT_STATUS
+  // returns 0 (connected), which is the newer, authoritative state, so Start() reports "connected"
+  // once at the end.
   REQUIRE(observer.link_events.size() == 1);
   CHECK(observer.link_events[0]);
 }
 
 TEST_CASE("a disconnect event fires only for MEDIA_DISCONNECT after the link is up") {
-  // This is the scenario where MEDIA_DISCONNECT really should trigger an event: there is an up -> down edge.
+  // This is the scenario where MEDIA_DISCONNECT really should trigger an event: there is an up ->
+  // down edge.
   MockControlChannel channel;
   channel.SetRequestHandler(MakeWellBehavedDevice(kDeviceMac));
   RecordingObserver observer;
@@ -282,7 +287,7 @@ TEST_CASE("a disconnect event fires only for MEDIA_DISCONNECT after the link is 
   REQUIRE(observer.link_events.size() == 2);
   CHECK_FALSE(observer.link_events[1]);
 
-  // Push another identical report -- edge-triggered, it should not produce another event.
+  // Push another identical report: edge-triggered, it should not produce another event.
   channel.EnqueueResponse(MakeIndicateStatus(StatusCode::kMediaDisconnect));
   REQUIRE(machine.Poll().has_value());
   CHECK(observer.link_events.size() == 2);
@@ -346,7 +351,8 @@ TEST_CASE("connection-oriented device messages are rejected explicitly") {
 
   const auto status = machine.Start();
   REQUIRE_FALSE(status.has_value());
-  // The error message must explicitly point out that it is a connection-oriented device, rather than a vague "unknown message".
+  // The error message must explicitly point out that it is a connection-oriented device, rather
+  // than a vague "unknown message".
   CHECK(status.error().ToString().find("connection-oriented") != std::string::npos);
 }
 
@@ -384,11 +390,12 @@ TEST_CASE("repeated keep-alive failures past the threshold are reported as fatal
   // The following asserts the wording of the fatal error, so pin the language first.
   const tetherkitnext::testing::ScopedLanguage guard{tetherkitnext::Language::kEnglish};
   MockControlChannel channel;
-  // The device replies only to INITIALIZE / QUERY / SET, and never replies to KEEPALIVE -> times out every time.
+  // The device replies only to INITIALIZE / QUERY / SET, and never replies to KEEPALIVE -> times
+  // out every time.
   channel.SetRequestHandler([](std::span<const std::byte> request, MockControlChannel& mock) {
     const std::uint32_t type = LoadLe32(request.data() + kMessageTypeOffset);
     if (type == ToRaw(MessageType::kKeepAlive)) {
-      return;  // deliberately does not reply
+      return;  // does not reply
     }
     MakeWellBehavedDevice(kDeviceMac)(request, mock);
   });
@@ -469,7 +476,8 @@ TEST_CASE("shutdown: clear the packet filter, then send HALT") {
   machine.Stop();
   CHECK(machine.CurrentState() == State::kUninitialized);
 
-  // Must SET filter = 0 first (making the device fall back to initialized and stop sending data), then send HALT.
+  // Must SET filter = 0 first (making the device fall back to initialized and stop sending data),
+  // then send HALT.
   std::uint32_t filter = 0xFFFF'FFFFU;
   REQUIRE(channel.FindSetUint32(Oid::kGenCurrentPacketFilter, filter));
   CHECK(filter == 0);
@@ -502,7 +510,8 @@ TEST_CASE("Start is only allowed when uninitialized") {
 }
 
 TEST_CASE("without an interrupt endpoint it falls back to polling and still starts") {
-  // Linux's host driver ignores the interrupt endpoint entirely and relies purely on polling the control endpoint.
+  // Linux's host driver ignores the interrupt endpoint entirely and relies purely on polling the
+  // control endpoint.
   MockControlChannel channel;
   channel.SetHasInterruptEndpoint(false);
   channel.SetRequestHandler(MakeWellBehavedDevice(kDeviceMac));
@@ -581,21 +590,20 @@ TEST_CASE("MillisUntilNextPoll is positive within the keep-alive period") {
 
 TEST_SUITE("rndis.state_machine_timeout") {
 
-// * Regression cases for a class of hang defects that "the mock cannot catch" *
+// Hang cases that the mock cannot catch on its own.
 //
-// The defect: Poll() had WaitForNotification(0) written in it, meaning "do not wait, just probe",
-//       but on darwin libusb passes timeout to IOKit as both noDataTimeout and
-//       completionTimeout, and **0 means wait forever** --
-//       the control loop would hang forever on libusb_wait_for_event, unable even to respond to SIGTERM.
-// The reason the mock cannot catch it is that it returns immediately for any timeout.
-// So here we directly assert on the "timeout value passed down" itself.
+// On Darwin, libusb passes the timeout to IOKit as both noDataTimeout and completionTimeout, so a
+// timeout of 0 means wait forever (AGENTS.md pitfalls 12 and 13). A Poll() that passed
+// WaitForNotification(0) to mean "just probe" would hang the control loop in libusb_wait_for_event,
+// unable even to respond to SIGTERM. The mock returns immediately for any timeout, so these tests
+// assert on the timeout value passed down.
 
 TEST_CASE("never passes 0 to WaitForNotification (0 waits forever on Darwin)") {
   MockControlChannel channel;
   channel.SetRequestHandler(MakeWellBehavedDevice(kDeviceMac));
   RecordingObserver observer;
-  // Deliberately use a configuration that sets response_poll_interval_millis to 0 -- this is exactly the path where
-  // min(control_timeout, interval*4) in Transact() computed 0 back then.
+  // A zero response_poll_interval_millis is the path where min(control_timeout, interval*4) in
+  // Transact() would compute 0.
   auto config = FastConfig();
   config.response_poll_interval_millis = 0;
   StateMachine machine(channel, observer, config);

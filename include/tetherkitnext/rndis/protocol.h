@@ -1,28 +1,32 @@
 // RNDIS (Remote NDIS) wire-format constants and field layouts.
 //
-// This file is the **sole source** of RNDIS protocol constants for the whole project; duplicating definitions elsewhere is not allowed.
-// All values come from the Microsoft RNDIS specification and have been cross-validated against the Linux kernel implementation
-// (drivers/net/usb/rndis_host.c, include/linux/usb/rndis_host.h,
+// This file is the sole source of RNDIS protocol constants for the whole project; duplicating
+// definitions elsewhere is not allowed. All values come from the Microsoft RNDIS specification and
+// have been cross-validated against the Linux kernel implementation (drivers/net/usb/rndis_host.c,
+// include/linux/usb/rndis_host.h,
 //  drivers/usb/gadget/function/rndis.c, include/linux/usb/cdc.h).
 // See docs/RNDIS-PROTOCOL.md for detailed field tables and sources.
 //
-// * Three rules that are the easiest to get wrong and must be remembered *
+// Three rules that are the easiest to get wrong and must be remembered:
 //
-// 1. **All multi-byte fields are little-endian** (the protocol originates from Windows NDIS); always access them with byte_order.h's
+// 1. All multi-byte fields are little-endian (the protocol originates from Windows NDIS);
+//   always access them with byte_order.h's
 //    LoadLe32 / StoreLe32, and do not map them directly with packed structs.
 //
-// 2. **The base point of offset fields is not the message start, but message start + 8.**
-//    PACKET_MSG's DataOffset / OOBDataOffset / PerPacketInfoOffset, and
-//    QUERY/SET/QUERY_CMPLT's InformationBufferOffset all have the base point "the start of the block
-//    that this group of offset fields belongs to", i.e. at message start + 8 bytes.
+// 2. The base point of offset fields is not the message start, but message start + 8.
+//    PACKET_MSG's DataOffset / OOBDataOffset / PerPacketInfoOffset, and QUERY/SET/QUERY_CMPLT's
+//    InformationBufferOffset all have the base point "the start of the block that this group of
+//    offset fields belongs to", i.e. at message start + 8 bytes.
 //        absolute offset = 8 + field value
 //    So when "the data immediately follows the 44-byte PACKET_MSG header", DataOffset = 36, not 44.
 //    This is the number one trap when implementing RNDIS.
 //
-// 3. **StatusBufferOffset of INDICATE_STATUS_MSG is the exception**: the MS documentation says its base point
-//    is the message start (+0), inconsistent with the +8 convention above. This is a contradiction in the spec itself. In practice this
-//    field is mostly 0 (MEDIA_CONNECT / MEDIA_DISCONNECT carry no status buffer),
-//    so parsing must tolerate both interpretations, and must not drop the connection because of an error in it.
+// 3. StatusBufferOffset of INDICATE_STATUS_MSG is the exception: the MS documentation says its
+//   base point
+//    is the message start (+0), inconsistent with the +8 convention above. This is a contradiction
+//    in the spec itself. In practice this field is mostly 0 (MEDIA_CONNECT / MEDIA_DISCONNECT carry
+//    no status buffer), so parsing must tolerate both interpretations, and must not drop the
+//    connection because of an error in it.
 #pragma once
 
 #include <concepts>
@@ -42,19 +46,21 @@ inline constexpr std::uint32_t kMinorVersion = 0;
 
 /// Control channel timeout.
 ///
-/// The spec gives a ControlTimeoutPeriod of 10 seconds, but Linux shrank it to 5 seconds because of the behavior of Microsoft's
-/// ActiveSync implementation. 5 seconds is used here: if the device really needs 10 seconds to reply, the link is already unusable.
+/// The spec gives a ControlTimeoutPeriod of 10 seconds, but Linux shrank it to 5 seconds because of
+/// the behavior of Microsoft's ActiveSync implementation. 5 seconds is used here: if the device
+/// really needs 10 seconds to reply, the link is already unusable.
 inline constexpr std::uint32_t kControlTimeoutMillis = 5'000;
 
-/// Keepalive period. The spec's KeepAliveTimeoutPeriod is 5 seconds, and the semantics are to send only when "5 seconds have passed since
-/// any message was last received from the device", not to send unconditionally every 5 seconds.
+/// Keepalive period. The spec's KeepAliveTimeoutPeriod is 5 seconds, and the semantics are to send
+/// only when "5 seconds have passed since any message was last received from the device", not to
+/// send unconditionally every 5 seconds.
 inline constexpr std::uint32_t kKeepAliveTimeoutMillis = 5'000;
 
 /// Control message buffer size.
 ///
-/// The spec requires at least 1024 bytes on the host side (GET_ENCAPSULATED_RESPONSE's
-/// wLength is recommended to be 0x400). Windows actually uses the odd value 1025, and Linux copied it.
-/// 1536 is used here to leave margin -- the return value of OID_GEN_SUPPORTED_LIST can be very long.
+/// The spec requires at least 1024 bytes on the host side (GET_ENCAPSULATED_RESPONSE's wLength is
+/// recommended to be 0x400). Windows actually uses the odd value 1025, and Linux copied it. 1536 is
+/// used here to leave margin; the return value of OID_GEN_SUPPORTED_LIST can be very long.
 inline constexpr std::uint32_t kControlBufferBytes = 1536;
 
 // =============================================================================
@@ -84,8 +90,9 @@ enum class MessageType : std::uint32_t {
   kBus = 0xFF00'0001U,
 };
 
-/// Connection-oriented (CONDIS) message family. 802.3 Ethernet devices **never** use it;
-/// it is listed here only so that on receipt we can explicitly report "connection-oriented devices are not supported" rather than "unknown message".
+/// Connection-oriented (CONDIS) message family. 802.3 Ethernet devices **never** use it; it is
+/// listed here only so that on receipt we can explicitly report "connection-oriented devices are
+/// not supported" rather than "unknown message".
 enum class CondisMessageType : std::uint32_t {
   kCreateVc = 0x0000'8001U,
   kDeleteVc = 0x0000'8002U,
@@ -96,8 +103,9 @@ enum class CondisMessageType : std::uint32_t {
 
 /// Converts any wire-format enum back to its raw LE32 value.
 ///
-/// Constrained to "the underlying type must be exactly uint32_t", so that if someone accidentally shrinks the
-/// underlying type of some protocol enum, this fails to compile directly instead of silently corrupting the wire format.
+/// Constrained to "the underlying type must be exactly uint32_t", so that if someone accidentally
+/// shrinks the underlying type of some protocol enum, this fails to compile directly instead of
+/// silently corrupting the wire format.
 template <typename E>
   requires std::is_enum_v<E> && std::same_as<std::underlying_type_t<E>, std::uint32_t>
 [[nodiscard]] constexpr std::uint32_t ToRaw(E value) noexcept {
@@ -116,8 +124,8 @@ template <typename E>
 // =============================================================================
 // Message lengths and field offsets
 //
-// All fields are LE32. The kXxxOffset constants below are **byte offsets within the message**,
-// for direct use by LoadLe32(buffer + kXxxOffset).
+// All fields are LE32. The kXxxOffset constants below are **byte offsets within the message**, for
+// direct use by LoadLe32(buffer + kXxxOffset).
 // =============================================================================
 
 /// The first two fields common to every RNDIS message.
@@ -130,14 +138,14 @@ inline constexpr std::uint32_t kMessageHeaderBytes = 8;
 /// The base point of "offset fields": message start + 8. See rule 2 in the file header.
 inline constexpr std::uint32_t kOffsetFieldBase = 8;
 
-// ---- REMOTE_NDIS_INITIALIZE_MSG (24 bytes) ----
+// REMOTE_NDIS_INITIALIZE_MSG (24 bytes)
 inline constexpr std::uint32_t kInitializeMsgBytes = 24;
 inline constexpr std::uint32_t kInitializeRequestIdOffset = 8;
 inline constexpr std::uint32_t kInitializeMajorVersionOffset = 12;
 inline constexpr std::uint32_t kInitializeMinorVersionOffset = 16;
 inline constexpr std::uint32_t kInitializeMaxTransferSizeOffset = 20;
 
-// ---- REMOTE_NDIS_INITIALIZE_CMPLT (52 bytes) ----
+// REMOTE_NDIS_INITIALIZE_CMPLT (52 bytes)
 inline constexpr std::uint32_t kInitializeCmpltBytes = 52;
 inline constexpr std::uint32_t kInitializeCmpltRequestIdOffset = 8;
 inline constexpr std::uint32_t kInitializeCmpltStatusOffset = 12;
@@ -151,11 +159,11 @@ inline constexpr std::uint32_t kInitializeCmpltPacketAlignmentFactorOffset = 40;
 inline constexpr std::uint32_t kInitializeCmpltAfListOffsetOffset = 44;
 inline constexpr std::uint32_t kInitializeCmpltAfListSizeOffset = 48;
 
-// ---- REMOTE_NDIS_HALT_MSG (12 bytes, the device does not reply) ----
+// REMOTE_NDIS_HALT_MSG (12 bytes, the device does not reply)
 inline constexpr std::uint32_t kHaltMsgBytes = 12;
 inline constexpr std::uint32_t kHaltRequestIdOffset = 8;
 
-// ---- REMOTE_NDIS_QUERY_MSG / SET_MSG (28-byte header) ----
+// REMOTE_NDIS_QUERY_MSG / SET_MSG (28-byte header)
 inline constexpr std::uint32_t kQuerySetHeaderBytes = 28;
 inline constexpr std::uint32_t kQuerySetRequestIdOffset = 8;
 inline constexpr std::uint32_t kQuerySetOidOffset = 12;
@@ -163,59 +171,62 @@ inline constexpr std::uint32_t kQuerySetInfoBufferLengthOffset = 16;
 inline constexpr std::uint32_t kQuerySetInfoBufferOffsetOffset = 20;
 inline constexpr std::uint32_t kQuerySetDeviceVcHandleOffset = 24;
 
-/// The value InformationBufferOffset should be filled with when "the information buffer immediately follows the 28-byte header".
+/// The value InformationBufferOffset should be filled with when "the information buffer immediately
+/// follows the 28-byte header".
 inline constexpr std::uint32_t kQuerySetInlineInfoOffset = kQuerySetHeaderBytes - kOffsetFieldBase;
 static_assert(kQuerySetInlineInfoOffset == 20);
 
-// ---- REMOTE_NDIS_QUERY_CMPLT (24-byte header) ----
+// REMOTE_NDIS_QUERY_CMPLT (24-byte header)
 inline constexpr std::uint32_t kQueryCmpltHeaderBytes = 24;
 inline constexpr std::uint32_t kQueryCmpltRequestIdOffset = 8;
 inline constexpr std::uint32_t kQueryCmpltStatusOffset = 12;
 inline constexpr std::uint32_t kQueryCmpltInfoBufferLengthOffset = 16;
 inline constexpr std::uint32_t kQueryCmpltInfoBufferOffsetOffset = 20;
 
-/// The value of InformationBufferOffset when "the information buffer immediately follows the 24-byte header".
+/// The value of InformationBufferOffset when "the information buffer immediately follows the
+/// 24-byte header".
 inline constexpr std::uint32_t kQueryCmpltInlineInfoOffset = kQueryCmpltHeaderBytes - kOffsetFieldBase;
 static_assert(kQueryCmpltInlineInfoOffset == 16);
 
-// ---- REMOTE_NDIS_SET_CMPLT (16 bytes) ----
+// REMOTE_NDIS_SET_CMPLT (16 bytes)
 inline constexpr std::uint32_t kSetCmpltBytes = 16;
 inline constexpr std::uint32_t kSetCmpltRequestIdOffset = 8;
 inline constexpr std::uint32_t kSetCmpltStatusOffset = 12;
 
-// ---- REMOTE_NDIS_RESET_MSG (12 bytes, **no RequestId**) ----
+// REMOTE_NDIS_RESET_MSG (12 bytes, **no RequestId**)
 inline constexpr std::uint32_t kResetMsgBytes = 12;
-/// Offset 8 is Reserved, not RequestId. So RESET cannot be paired by ID,
-/// and only one RESET can be in flight at a time.
+/// Offset 8 is Reserved, not RequestId. So RESET cannot be paired by ID, and only one RESET can be
+/// in flight at a time.
 inline constexpr std::uint32_t kResetReservedOffset = 8;
 
-// ---- REMOTE_NDIS_RESET_CMPLT (16 bytes, **no RequestId**) ----
+// REMOTE_NDIS_RESET_CMPLT (16 bytes, **no RequestId**)
 inline constexpr std::uint32_t kResetCmpltBytes = 16;
 inline constexpr std::uint32_t kResetCmpltStatusOffset = 8;
-/// Non-zero means addressing information (packet filter, multicast table, functional address) was lost in the reset,
-/// and the host must resend the corresponding SETs.
+/// Non-zero means addressing information (packet filter, multicast table, functional address) was
+/// lost in the reset, and the host must resend the corresponding SETs.
 inline constexpr std::uint32_t kResetCmpltAddressingResetOffset = 12;
 
-// ---- REMOTE_NDIS_INDICATE_STATUS_MSG (20-byte header, **no RequestId**) ----
+// REMOTE_NDIS_INDICATE_STATUS_MSG (20-byte header, **no RequestId**)
 inline constexpr std::uint32_t kIndicateStatusHeaderBytes = 20;
 inline constexpr std::uint32_t kIndicateStatusStatusOffset = 8;
 inline constexpr std::uint32_t kIndicateStatusBufferLengthOffset = 12;
 /// Note the base point dispute; see rule 3 in the file header.
 inline constexpr std::uint32_t kIndicateStatusBufferOffsetOffset = 16;
 
-/// The diagnostic information structure carried by INDICATE_STATUS (RNDIS_Diagnostic_Info, 8 bytes).
+/// The diagnostic information structure carried by INDICATE_STATUS (RNDIS_Diagnostic_Info, 8
+/// bytes).
 inline constexpr std::uint32_t kDiagnosticInfoBytes = 8;
 inline constexpr std::uint32_t kDiagnosticInfoDiagStatusOffset = 0;
 inline constexpr std::uint32_t kDiagnosticInfoErrorOffsetOffset = 4;
 
-// ---- REMOTE_NDIS_KEEPALIVE_MSG (12 bytes) / KEEPALIVE_CMPLT (16 bytes) ----
+// REMOTE_NDIS_KEEPALIVE_MSG (12 bytes) / KEEPALIVE_CMPLT (16 bytes)
 inline constexpr std::uint32_t kKeepAliveMsgBytes = 12;
 inline constexpr std::uint32_t kKeepAliveRequestIdOffset = 8;
 inline constexpr std::uint32_t kKeepAliveCmpltBytes = 16;
 inline constexpr std::uint32_t kKeepAliveCmpltRequestIdOffset = 8;
 inline constexpr std::uint32_t kKeepAliveCmpltStatusOffset = 12;
 
-// ---- REMOTE_NDIS_PACKET_MSG (44-byte header) ----
+// REMOTE_NDIS_PACKET_MSG (44-byte header)
 inline constexpr std::uint32_t kPacketMsgHeaderBytes = 44;
 inline constexpr std::uint32_t kPacketDataOffsetOffset = 8;
 inline constexpr std::uint32_t kPacketDataLengthOffset = 12;
@@ -227,16 +238,19 @@ inline constexpr std::uint32_t kPacketPerPacketInfoLengthOffset = 32;
 inline constexpr std::uint32_t kPacketVcHandleOffset = 36;
 inline constexpr std::uint32_t kPacketReservedOffset = 40;
 
-/// The value DataOffset should be filled with when "the Ethernet frame immediately follows the 44-byte header". **It is 36, not 44.**
+/// The value DataOffset should be filled with when "the Ethernet frame immediately follows the
+/// 44-byte header". **It is 36, not 44.**
 inline constexpr std::uint32_t kPacketInlineDataOffset = kPacketMsgHeaderBytes - kOffsetFieldBase;
 static_assert(kPacketInlineDataOffset == 36,
               "DataOffset counts from message start + 8; see rule 2 at the top of this file");
 
-/// In the device -> host direction, when multiple packets are aggregated, each PACKET_MSG should start at an offset that is a multiple of 8 bytes.
+/// In the device -> host direction, when multiple packets are aggregated, each PACKET_MSG should
+/// start at an offset that is a multiple of 8 bytes.
 inline constexpr std::uint32_t kDeviceToHostPacketAlignment = 8;
 
-/// Legal upper bound of PacketAlignmentFactor (1 << 7 = 128 bytes).
-/// A device reporting a larger value is a protocol violation; the implementation must clamp it, otherwise an absurd padding length would be computed.
+/// Legal upper bound of PacketAlignmentFactor (1 << 7 = 128 bytes). A device reporting a larger
+/// value is a protocol violation; the implementation must clamp it, otherwise an absurd padding
+/// length would be computed.
 inline constexpr std::uint32_t kMaxPacketAlignmentFactor = 7;
 
 // =============================================================================
@@ -245,21 +259,22 @@ inline constexpr std::uint32_t kMaxPacketAlignmentFactor = 7;
 
 /// RNDIS_STATUS_* status codes.
 ///
-/// Deliberately named StatusCode rather than Status: `tetherkitnext::Status` is already an alias of
-/// `std::expected<void, Error>`, and defining another `Status` inside tetherkitnext::rndis would shadow it,
-/// making it impossible to write "may fail but returns nothing" signatures within this namespace.
+/// Named StatusCode rather than Status: `tetherkitnext::Status` is already an alias of
+/// `std::expected<void, Error>`, and defining another `Status` inside tetherkitnext::rndis would
+/// shadow it, making it impossible to write "may fail but returns nothing" signatures within this
+/// namespace.
 enum class StatusCode : std::uint32_t {
-  // ---- Success / pending ----
+  // Success / pending
   kSuccess = 0x0000'0000U,
   kPending = 0x0000'0103U,
 
-  // ---- Informational ----
+  // Informational
   kNotRecognized = 0x0001'0001U,
   kNotCopied = 0x0001'0002U,
   kNotAccepted = 0x0001'0003U,
   kCallActive = 0x0001'0007U,
 
-  // ---- Indications (0x4001xxxx, appear in INDICATE_STATUS_MSG) ----
+  // Indications (0x4001xxxx, appear in INDICATE_STATUS_MSG)
   kOnline = 0x4001'0003U,
   kResetStart = 0x4001'0004U,
   kResetEnd = 0x4001'0005U,
@@ -268,7 +283,7 @@ enum class StatusCode : std::uint32_t {
   kWanLineUp = 0x4001'0008U,
   kWanLineDown = 0x4001'0009U,
   kWanFragment = 0x4001'000AU,
-  kMediaConnect = 0x4001'000BU,     ///< Link up -- we use this to set feth UP.
+  kMediaConnect = 0x4001'000BU,     ///< Link up; we use this to set feth UP.
   kMediaDisconnect = 0x4001'000CU,  ///< Link down.
   kHardwareLineUp = 0x4001'000DU,
   kHardwareLineDown = 0x4001'000EU,
@@ -279,13 +294,13 @@ enum class StatusCode : std::uint32_t {
   kLinkSpeedChange = 0x4001'0013U,
   kNetworkChange = 0x4001'0018U,
 
-  // ---- Warnings (0x8xxxxxxx) ----
+  // Warnings (0x8xxxxxxx)
   kBufferOverflow = 0x8000'0005U,
   kNotResettable = 0x8001'0001U,
   kSoftErrors = 0x8001'0003U,
   kHardErrors = 0x8001'0004U,
 
-  // ---- Errors (0xCxxxxxxx) ----
+  // Errors (0xCxxxxxxx)
   kFailure = 0xC000'0001U,
   kResources = 0xC000'009AU,
   kNotSupported = 0xC000'00BBU,
@@ -325,36 +340,44 @@ enum class StatusCode : std::uint32_t {
 // =============================================================================
 
 enum class Oid : std::uint32_t {
-  // ---- General (OID_GEN_*) ----
-  kGenSupportedList = 0x0001'0101U,      ///< Variable length: N LE32 OIDs. When querying, in_len must be 0.
-  kGenHardwareStatus = 0x0001'0102U,     ///< LE32: 0=Ready 1=Initializing 2=Reset 3=Closing 4=NotReady
-  kGenMediaSupported = 0x0001'0103U,     ///< LE32 array.
-  kGenMediaInUse = 0x0001'0104U,         ///< LE32 array.
-  kGenMaximumFrameSize = 0x0001'0106U,   ///< LE32: **excluding** the 14-byte Ethernet header, typically 1500.
+  // General (OID_GEN_*)
+  /// Variable length: N LE32 OIDs. When querying, in_len must be 0.
+  kGenSupportedList = 0x0001'0101U,
+  /// LE32: 0=Ready 1=Initializing 2=Reset 3=Closing 4=NotReady
+  kGenHardwareStatus = 0x0001'0102U,
+  kGenMediaSupported = 0x0001'0103U,  ///< LE32 array.
+  kGenMediaInUse = 0x0001'0104U,      ///< LE32 array.
+  /// LE32: **excluding** the 14-byte Ethernet header, typically 1500.
+  kGenMaximumFrameSize = 0x0001'0106U,
   kGenLinkSpeed = 0x0001'0107U,          ///< LE32: unit is **100 bps**; 0 when disconnected.
   kGenTransmitBlockSize = 0x0001'010AU,  ///< LE32
   kGenReceiveBlockSize = 0x0001'010BU,   ///< LE32
   kGenVendorId = 0x0001'010CU,           ///< LE32: the low 24 bits are the IEEE OUI.
-  kGenVendorDescription = 0x0001'010DU,  ///< Variable-length ASCII, **NUL termination not guaranteed**.
+  /// Variable-length ASCII, **NUL termination not guaranteed**.
+  kGenVendorDescription = 0x0001'010DU,
   kGenCurrentPacketFilter = 0x0001'010EU,  ///< LE32 bit mask, readable and writable.
-  kGenMaximumTotalSize = 0x0001'0111U,   ///< LE32: maximum total frame length including headers.
-  kGenMacOptions = 0x0001'0113U,         ///< LE32: MacOption bit mask.
-  kGenMediaConnectStatus = 0x0001'0114U,  ///< LE32: **0=connected, 1=disconnected** (note that 0 means connected).
-  kGenPhysicalMedium = 0x0001'0202U,     ///< LE32: PhysicalMedium; **optional OID**, failure is not fatal.
+  kGenMaximumTotalSize = 0x0001'0111U,     ///< LE32: maximum total frame length including headers.
+  kGenMacOptions = 0x0001'0113U,           ///< LE32: MacOption bit mask.
+  /// LE32: **0=connected, 1=disconnected** (note that 0 means connected).
+  kGenMediaConnectStatus = 0x0001'0114U,
+  /// LE32: PhysicalMedium; **optional OID**, failure is not fatal.
+  kGenPhysicalMedium = 0x0001'0202U,
 
-  // ---- Statistics (OID_GEN_*_OK/ERROR): may return 4 or 8 bytes, both must be accepted ----
+  // Statistics (OID_GEN_*_OK/ERROR): may return 4 or 8 bytes, both must be accepted
   kGenXmitOk = 0x0002'0101U,
   kGenRcvOk = 0x0002'0102U,
   kGenXmitError = 0x0002'0103U,
   kGenRcvError = 0x0002'0104U,
   kGenRcvNoBuffer = 0x0002'0105U,
 
-  // ---- 802.3 specific ----
+  // 802.3 specific
   kEthernetPermanentAddress = 0x0101'0101U,  ///< 6-byte MAC.
   kEthernetCurrentAddress = 0x0101'0102U,    ///< 6-byte MAC.
-  kEthernetMulticastList = 0x0101'0103U,     ///< SET: array of 6N bytes of MACs. **Do not rely on QUERY**.
-  kEthernetMaximumListSize = 0x0101'0104U,   ///< LE32: maximum number of entries in the multicast table.
-  kEthernetMacOptions = 0x0101'0105U,        ///< LE32: Ethernet802_3MacOption bit mask.
+  /// SET: array of 6N bytes of MACs. **Do not rely on QUERY**.
+  kEthernetMulticastList = 0x0101'0103U,
+  /// LE32: maximum number of entries in the multicast table.
+  kEthernetMaximumListSize = 0x0101'0104U,
+  kEthernetMacOptions = 0x0101'0105U,  ///< LE32: Ethernet802_3MacOption bit mask.
 };
 
 /// Readable name of an OID; an unknown value returns empty.
@@ -362,10 +385,12 @@ enum class Oid : std::uint32_t {
 
 /// Whether the return value of this OID is variable-length.
 ///
-/// This distinction is crucial: for **fixed-length** OIDs, the QUERY's InformationBufferLength must be set to
-/// >= the expected response length, with the same number of zero bytes appended at the end of the message, otherwise Microsoft's ActiveSync implementation replies with
-/// RNDIS_STATUS_INVALID_LENGTH; while for **variable-length** OIDs 0 must be passed, otherwise the same error occurs.
-/// This undocumented behavior was discovered only by sniffing the Windows driver of ActiveSync 4.1.
+/// This distinction is crucial: for **fixed-length** OIDs, the QUERY's InformationBufferLength must
+/// be set to >= the expected response length, with the same number of zero bytes appended at the
+/// end of the message, otherwise Microsoft's ActiveSync implementation replies with
+/// RNDIS_STATUS_INVALID_LENGTH; while for **variable-length** OIDs 0 must be passed, otherwise the
+/// same error occurs. This undocumented behavior was discovered only by sniffing the Windows driver
+/// of ActiveSync 4.1.
 [[nodiscard]] constexpr bool IsVariableLengthOid(Oid oid) noexcept {
   switch (oid) {
     case Oid::kGenSupportedList:
@@ -384,12 +409,12 @@ enum class Oid : std::uint32_t {
 // =============================================================================
 
 enum class PacketFilter : std::uint32_t {
-  kDirected = 0x0000'0001U,       ///< Destination MAC equals this machine's address.
-  kMulticast = 0x0000'0002U,      ///< Multicast addresses that are in the multicast table.
-  kAllMulticast = 0x0000'0004U,   ///< All multicast, ignoring the multicast table.
-  kBroadcast = 0x0000'0008U,      ///< ff:ff:ff:ff:ff:ff
+  kDirected = 0x0000'0001U,      ///< Destination MAC equals the host's address.
+  kMulticast = 0x0000'0002U,     ///< Multicast addresses that are in the multicast table.
+  kAllMulticast = 0x0000'0004U,  ///< All multicast, ignoring the multicast table.
+  kBroadcast = 0x0000'0008U,     ///< ff:ff:ff:ff:ff:ff
   kSourceRouting = 0x0000'0010U,
-  kPromiscuous = 0x0000'0020U,    ///< All frames.
+  kPromiscuous = 0x0000'0020U,  ///< All frames.
   kSmt = 0x0000'0040U,
   kAllLocal = 0x0000'0080U,
   kGroup = 0x0000'1000U,
@@ -398,11 +423,13 @@ enum class PacketFilter : std::uint32_t {
   kMacFrame = 0x0000'8000U,
 };
 
-/// The packet filter combination used by this project, consistent with Linux rndis_host (0x0000002D).
+/// The packet filter combination used by this project, consistent with Linux rndis_host
+/// (0x0000002D).
 ///
-/// Why enable PROMISCUOUS: we bridge the device as a "network cable" to feth,
-/// and the host side may send and receive frames of arbitrary MACs (for example when an upper layer bridges again or VMs are involved), so it cannot only accept
-/// directed. The same goes for ALL_MULTICAST -- it avoids maintaining a multicast table while also missing IPv6 neighbor discovery.
+/// Why enable PROMISCUOUS: we bridge the device as a "network cable" to feth, and the host side may
+/// send and receive frames of arbitrary MACs (for example when an upper layer bridges again or VMs
+/// are involved), so it cannot only accept directed. The same goes for ALL_MULTICAST: it avoids
+/// maintaining a multicast table while also missing IPv6 neighbor discovery.
 inline constexpr std::uint32_t kDefaultPacketFilter =
     ToRaw(PacketFilter::kDirected) | ToRaw(PacketFilter::kBroadcast) |
     ToRaw(PacketFilter::kAllMulticast) | ToRaw(PacketFilter::kPromiscuous);
@@ -481,8 +508,7 @@ inline constexpr std::uint8_t kControlInRequestType = 0xA1;
 /// Notification on the interrupt IN endpoint: 8 bytes = two LE32.
 ///
 /// Note this is **not** CDC's usb_cdc_notification structure, but RNDIS's own format:
-///   offset 0..3 = Notification (0x00000001 = RESPONSE_AVAILABLE)
-///   offset 4..7 = Reserved (0)
+///   offset 0..3 = Notification (0x00000001 = RESPONSE_AVAILABLE) offset 4..7 = Reserved (0)
 inline constexpr std::uint32_t kNotificationBytes = 8;
 inline constexpr std::uint32_t kNotificationResponseAvailable = 0x0000'0001U;
 inline constexpr std::uint32_t kNotificationValueOffset = 0;
@@ -499,10 +525,9 @@ struct InterfaceSignature {
 
 /// All known forms of the RNDIS communications-class interface (four in measured use).
 ///
-/// (a) Standard MS RNDIS: CDC Communication / ACM / vendor-specific protocol
-/// (b) ActiveSync (Windows Mobile 5 / Windows Phone): USB_CLASS_MISC
-/// (c) Wireless RNDIS (phone USB tethering, WWAN modules): Wireless Controller / RF / RNDIS
-/// (d) Novatel/Verizon USB730L variant
+/// (a) Standard MS RNDIS: CDC Communication / ACM / vendor-specific protocol (b) ActiveSync
+/// (Windows Mobile 5 / Windows Phone): USB_CLASS_MISC (c) Wireless RNDIS (phone USB tethering, WWAN
+/// modules): Wireless Controller / RF / RNDIS (d) Novatel/Verizon USB730L variant
 inline constexpr InterfaceSignature kControlSignatureMicrosoft{0x02, 0x02, 0xFF};
 inline constexpr InterfaceSignature kControlSignatureActiveSync{0xEF, 0x01, 0x01};
 inline constexpr InterfaceSignature kControlSignatureWireless{0xE0, 0x01, 0x03};
@@ -533,16 +558,17 @@ static_assert(kHardHeaderBytes == 58);
 /// The standard Ethernet MTU.
 inline constexpr std::uint32_t kDefaultMtu = 1500;
 
-/// Given an MTU, computes the maximum number of bytes one frame occupies on USB (including the RNDIS header and the Ethernet header).
+/// Given an MTU, computes the maximum number of bytes one frame occupies on USB (including the
+/// RNDIS header and the Ethernet header).
 [[nodiscard]] constexpr std::uint32_t HardMtuFor(std::uint32_t mtu) noexcept {
   return mtu + kHardHeaderBytes;
 }
 
 /// Computes the MaxTransferSize that should be claimed in INITIALIZE_MSG.
 ///
-/// Follows Linux's algorithm: `(hard_mtu + maxpacket + 1) & ~(maxpacket - 1)`,
-/// i.e. round up to an integer multiple of the endpoint max packet size and leave one packet of margin.
-/// At high speed (maxpacket=512) an MTU of 1500 yields 2048; at full speed (64) it yields 1600.
+/// Follows Linux's algorithm: `(hard_mtu + maxpacket + 1) & ~(maxpacket - 1)`, i.e. round up to an
+/// integer multiple of the endpoint max packet size and leave one packet of margin. At high speed
+/// (maxpacket=512) an MTU of 1500 yields 2048; at full speed (64) it yields 1600.
 [[nodiscard]] constexpr std::uint32_t MaxTransferSizeFor(std::uint32_t mtu,
                                                          std::uint32_t endpoint_max_packet) noexcept {
   const std::uint32_t hard_mtu = HardMtuFor(mtu);

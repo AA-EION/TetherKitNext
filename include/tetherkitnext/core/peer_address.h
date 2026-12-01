@@ -1,26 +1,20 @@
 // Passive discovery of the attached device's own IPv4 address.
 //
-// Why: not every RNDIS device is a phone that hands out a DHCP lease. Drones,
-// remote controllers, FPV goggles, single-board computers in USB gadget mode
-// and cameras are *local links*: they often have a fixed address and no DHCP
-// server, so the host never learns where the device is. The bridge sees every
-// frame the device sends, so it can learn that address without sending
-// anything.
+// Why: not every RNDIS device is a phone that hands out a DHCP lease. Drones, remote controllers,
+// FPV goggles, single-board computers in USB gadget mode and cameras are *local links*: they often
+// have a fixed address and no DHCP server, so the host never learns where the device is. The bridge
+// sees every frame the device sends, so it can learn that address without sending anything.
 //
-// Only frames that can *only* originate from the device itself are trusted.
-// A phone forwards internet traffic, so the IPv4 source of an ordinary
-// unicast packet is usually some remote server, not the phone. These are
-// trustworthy:
-//   * ARP: the sender protocol address is the sender's own interface address
-//     (ARP is never forwarded across a router). Probes (sender 0.0.0.0) are
-//     ignored.
-//   * IPv4 to the limited broadcast 255.255.255.255 or to link-local
-//     multicast 224.0.0.0/24 (mDNS, IGMP, DHCP server replies): routers never
-//     forward these, so the source is on the link.
+// Only frames that can *only* originate from the device itself are trusted. A phone forwards
+// internet traffic, so the IPv4 source of an ordinary unicast packet is usually some remote server,
+// not the phone. These are trustworthy:
+//   * ARP: the sender protocol address is the sender's own interface address (ARP is never
+//     forwarded across a router). Probes (sender 0.0.0.0) are ignored.
+//   * IPv4 to the limited broadcast 255.255.255.255 or to link-local multicast 224.0.0.0/24 (mDNS,
+//     IGMP, DHCP server replies): routers never forward these, so the source is on the link.
 //
-// Hot path: called for every device→host frame from the RX injection thread.
-// No allocation, no locks, a handful of byte loads, and one relaxed atomic
-// store only when the address changes.
+// Hot path: called for every device→host frame from the RX injection thread. No allocation, no
+// locks, a handful of byte loads, and one relaxed atomic store only when the address changes.
 #pragma once
 
 #include "tetherkitnext/common/byte_order.h"
@@ -88,8 +82,8 @@ inline constexpr std::uint16_t kEtherTypeArp = 0x0806;
 
 /// Remembers the most recent address `OnLinkSenderIpv4` found.
 ///
-/// One writer (the RX injection thread), any number of readers (status
-/// snapshots). The value is a hint for the UI, so relaxed ordering suffices.
+/// One writer (the RX injection thread), any number of readers (status snapshots). The value is a
+/// hint for the UI, so relaxed ordering suffices.
 class PeerAddressObserver {
  public:
   void Observe(std::span<const std::byte> frame) noexcept {

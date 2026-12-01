@@ -1,7 +1,8 @@
 // The session's C ABI: lifecycle, state snapshots, event polling.
 //
-// This layer has almost no logic and does only three things: POD configuration -> RuntimeConfig, RuntimeSnapshot ->
-// POD status, RuntimeEvent -> ring queue. The real orchestration is all in core::Runtime.
+// This layer has almost no logic and does only three things: POD configuration -> RuntimeConfig,
+// RuntimeSnapshot -> POD status, RuntimeEvent -> ring queue. The real orchestration is all in
+// core::Runtime.
 #include "tetherkitnext/capi/tetherkitnext_c.h"
 #include "tetherkitnext/common/i18n.h"
 #include "tetherkitnext/common/time.h"
@@ -35,9 +36,10 @@ using tetherkitnext::core::RuntimeEvent;
 // ---------------------------------------------------------------------------
 // Enum value alignment check
 //
-// The C-side enums are values copied from the C++ side, and the two sides are directly cast to each other relying on "the order happening to be the same". This coupling
-// silently misaligns as soon as someone inserts an enum value in the middle (the UI shows the wrong state, with no error whatsoever),
-// so it is welded shut at compile time.
+// The C-side enums are values copied from the C++ side, and the two sides are directly cast to each
+// other relying on "the order happening to be the same". This coupling silently misaligns as soon
+// as someone inserts an enum value in the middle (the UI shows the wrong state, with no error
+// whatsoever), so it is welded shut at compile time.
 // ---------------------------------------------------------------------------
 static_assert(static_cast<int>(RunState::kIdle) == TK_RUN_IDLE);
 static_assert(static_cast<int>(RunState::kStarting) == TK_RUN_STARTING);
@@ -62,9 +64,11 @@ static_assert(static_cast<int>(RuntimeEvent::Kind::kRunState) == TK_EVENT_RUN_ST
 
 /// Event ring buffer.
 ///
-/// Basis for capacity 128: events are produced only at state transitions, and a full startup sequence is about 10. 128
-/// is enough to cover continuous events such as "the device being repeatedly plugged and unplugged + link flapping", and the GUI drains it every 500 ms.
-/// When full, drop the oldest -- events are only used for animation and hints, the authoritative state is in the snapshot, and missing a few does not affect correctness.
+/// Basis for capacity 128: events are produced only at state transitions, and a full startup
+/// sequence is about 10. 128 is enough to cover continuous events such as "the device being
+/// repeatedly plugged and unplugged + link flapping", and the GUI drains it every 500 ms. When
+/// full, drop the oldest: events are only used for animation and hints, the authoritative state is
+/// in the snapshot, and missing a few does not affect correctness.
 constexpr std::size_t kEventRingCapacity = 128;
 
 class EventRing final : public tetherkitnext::core::RuntimeEventSink {
@@ -107,8 +111,8 @@ class EventRing final : public tetherkitnext::core::RuntimeEventSink {
   std::size_t count_ = 0;
 };
 
-/// KiB from the C ABI to bytes, saturating instead of wrapping: 4 GiB / 1024 KiB or more
-/// would wrap to a tiny buffer (or 0, which then reads as "use the default").
+/// KiB from the C ABI to bytes, saturating instead of wrapping: 4 GiB / 1024 KiB or more would wrap
+/// to a tiny buffer (or 0, which then reads as "use the default").
 [[nodiscard]] constexpr std::uint32_t KibToBytes(std::uint32_t kib) noexcept {
   constexpr std::uint32_t kMaxKib = 0xFFFF'FFFFU / 1024;
   return (kib > kMaxKib ? kMaxKib : kib) * 1024;
@@ -116,8 +120,10 @@ class EventRing final : public tetherkitnext::core::RuntimeEventSink {
 
 /// Takes a value; 0 is treated as "use the library default".
 ///
-/// Be lenient with tuning knobs rather than reporting an error: the GUI may care only about the MTU and leave the other fields empty, and insisting they
-/// be non-zero would only force callers to copy the defaults -- and the copied constants would sooner or later drift out of sync with the library's.
+/// Be lenient with tuning knobs rather than reporting an error: the GUI may care only about the MTU
+/// and leave the other fields empty, and insisting they be non-zero would only force callers to
+/// copy the defaults, and the copied constants would sooner or later drift out of sync with the
+/// library's.
 [[nodiscard]] std::uint32_t OrDefault(std::uint32_t value, std::uint32_t fallback) noexcept {
   return value != 0 ? value : fallback;
 }
@@ -154,10 +160,10 @@ class EventRing final : public tetherkitnext::core::RuntimeEventSink {
 
 // The session object.
 //
-// * Member declaration order is the reverse of destruction order; it must not be shuffled here *
-//   events must be declared **before** runtime, so that on destruction runtime goes first -- its destructor
-//   joins the control thread, and the control thread may push events into events up to the last moment.
-//   The reverse is a use-after-free.
+// Member declaration order is the reverse of destruction order; it must not be shuffled here:
+//   events must be declared **before** runtime, so that on destruction runtime goes first; its
+//   destructor joins the control thread, and the control thread may push events into events up to
+//   the last moment. The reverse is a use-after-free.
 struct tk_session {
   EventRing events;
   std::unique_ptr<tetherkitnext::core::Runtime> runtime;
@@ -186,8 +192,9 @@ tk_session_t* tk_session_create(const tk_session_config_t* config, tk_error_t* o
     return nullptr;
   }
 
-  // The session is the only entry point that creates a feth, so installing the registration callback here is enough -- the root-free group of
-  // interfaces (version, enumeration, preflight) therefore stays free of side effects and never touches /var/run.
+  // The session is the only entry point that creates a feth, so installing the registration
+  // callback here is enough; the root-free group of interfaces (version, enumeration, preflight)
+  // therefore stays free of side effects and never touches /var/run.
   tetherkitnext::capi::InstallInterfaceRegistry();
 
   auto session = std::unique_ptr<tk_session>(new (std::nothrow) tk_session());
@@ -214,8 +221,9 @@ tk_result_t tk_session_start(tk_session_t* session, tk_error_t* out_error) {
 
   if (const auto status = session->runtime->Start(); !status) {
     FillError(out_error, status.error());
-    // The only thing that fails synchronously is the root check (see Runtime::Start); give it a dedicated code,
-    // so the GUI can pop up "authorization needed" instead of a generic "startup failed".
+    // The only thing that fails synchronously is the root check (see Runtime::Start); give it a
+    // dedicated code, so the GUI can pop up "authorization needed" instead of a generic "startup
+    // failed".
     return tetherkitnext::net::IsRunningAsRoot() ? TK_ERR_FAILED : TK_ERR_PERMISSION;
   }
   return TK_OK;
@@ -252,8 +260,9 @@ tk_result_t tk_session_status_get(tk_session_t* session, tk_session_status_t* ou
   CopyText(out_status->vendor_description, snapshot.device_info.vendor_description);
   CopyText(out_status->device_description, snapshot.device_description);
 
-  // permanent is used rather than current: under RNDIS semantics the device is this NIC, and the peer's ARP table and
-  // DHCP lease are both built on the permanent address, so showing it in the UI is what matches the entries the user sees in the router.
+  // permanent is used rather than current: under RNDIS semantics the device is this NIC, and the
+  // peer's ARP table and DHCP lease are both built on the permanent address, so showing it in the
+  // UI is what matches the entries the user sees in the router.
   static_assert(sizeof(out_status->device_mac) ==
                 std::tuple_size_v<tetherkitnext::rndis::MacAddress>);
   std::ranges::copy(snapshot.device_info.permanent_address, std::begin(out_status->device_mac));
@@ -271,8 +280,9 @@ tk_result_t tk_session_status_get(tk_session_t* session, tk_session_status_t* ou
   out_status->link_kernel_drops = snapshot.bridge.link_kernel_drops;
   out_status->tx_backpressure = snapshot.bridge.tx_backpressure_events;
 
-  // The library's own monotonic clock is used to timestamp the snapshot, rather than having the host difference its own clock:
-  // the real interval between two pulls gets stretched by scheduling, and using the host's timer period as the denominator would overestimate the rate.
+  // The library's own monotonic clock is used to timestamp the snapshot, rather than having the
+  // host difference its own clock: the real interval between two pulls gets stretched by
+  // scheduling, and using the host's timer period as the denominator would overestimate the rate.
   out_status->monotonic_nanos = static_cast<std::int64_t>(tetherkitnext::MonotonicNanos());
 
   CopyText(out_status->fatal, snapshot.fatal_message);

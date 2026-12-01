@@ -15,8 +15,9 @@ std::int64_t WallNanos() noexcept {
 void ReconcileDeviceStrings(std::vector<RememberedDeviceStrings>& memory,
                             std::span<const DeviceIdentity> present,
                             std::span<tk_device_info_t> infos) {
-  // First evict devices no longer on the bus -- the order matters: eviction comes before backfilling, so that "another" device
-  // that was unplugged and plugged back into the same address does not get the previous device's name.
+  // First evict devices no longer on the bus; the order matters: eviction comes before backfilling,
+  // so that "another" device that was unplugged and plugged back into the same address does not get
+  // the previous device's name.
   std::erase_if(memory, [present](const RememberedDeviceStrings& entry) {
     return std::ranges::find(present, entry.identity) == present.end();
   });
@@ -31,7 +32,8 @@ void ReconcileDeviceStrings(std::vector<RememberedDeviceStrings>& memory,
         });
 
     if (read_succeeded) {
-      // Read -> remember by overwriting (when re-plugged with the same identity, the serial number also follows the latest read).
+      // Read -> remember by overwriting (when re-plugged with the same identity, the serial number
+      // also follows the latest read).
       RememberedDeviceStrings& slot =
           entry != memory.end()
               ? *entry
@@ -40,8 +42,8 @@ void ReconcileDeviceStrings(std::vector<RememberedDeviceStrings>& memory,
       CopyText(slot.product, info.product);
       CopyText(slot.serial, info.serial);
     } else if (entry != memory.end()) {
-      // Not read but there is a memory -> backfill. When a device truly provides no strings the memory never existed in the first place,
-      // so nothing is conjured out of thin air here.
+      // Not read but there is a memory -> backfill. When a device truly provides no strings the
+      // memory never existed in the first place, so nothing is conjured out of thin air here.
       CopyText(info.manufacturer, entry->manufacturer);
       CopyText(info.product, entry->product);
       CopyText(info.serial, entry->serial);

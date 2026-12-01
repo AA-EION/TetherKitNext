@@ -16,8 +16,9 @@ std::string CopyToStdString(CFStringRef text) {
     return {};
   }
 
-  // Try the zero-copy fast path first: CFStringGetCStringPtr gives the pointer directly when the string is internally UTF-8 already,
-  // which hits in the vast majority of cases (what we read are ASCII things like NIC names and IPs).
+  // Try the zero-copy fast path first: CFStringGetCStringPtr gives the pointer directly when the
+  // string is internally UTF-8 already, which hits in the vast majority of cases (what we read are
+  // ASCII things like NIC names and IPs).
   if (const char* direct = ::CFStringGetCStringPtr(text, kCFStringEncodingUTF8);
       direct != nullptr) {
     return std::string{direct};
@@ -33,10 +34,12 @@ std::string CopyToStdString(CFStringRef text) {
 }
 
 SCDynamicStoreRef SharedDynamicStore() {
-  // Function-local static: created on the first call and not released before process exit. See the header for the reason.
+  // Function-local static: created on the first call and not released before process exit. See the
+  // header for the reason.
   //
-  // Not locking is safe -- since C++11, the initialization of a function-local static is guaranteed thread-safe by the compiler
-  // (magic static), and on concurrent first calls only one thread actually runs the initialization.
+  // Not locking is safe, since C++11, the initialization of a function-local static is guaranteed
+  // thread-safe by the compiler (magic static), and on concurrent first calls only one thread
+  // actually runs the initialization.
   static SCDynamicStoreRef store = ::SCDynamicStoreCreate(
       kCFAllocatorDefault, CFSTR("TetherKitNext"), /*callout=*/nullptr, /*context=*/nullptr);
   return store;

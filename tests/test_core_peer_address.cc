@@ -1,8 +1,8 @@
 // Passive discovery of the device's own IPv4 address (peer_address.h).
 //
-// The rules decide which frames prove "the device owns this address". A false
-// positive would suggest a wrong subnet to the user (e.g. taking a remote web
-// server's address that a phone forwarded); these cases pin that down.
+// The rules decide which frames prove "the device owns this address". A false positive would
+// suggest a wrong subnet to the user (e.g. taking a remote web server's address that a phone
+// forwarded); these cases pin that down.
 #include "tetherkitnext/core/peer_address.h"
 
 #include <doctest.h>

@@ -2,7 +2,7 @@
 #
 # Build a universal (arm64 + x86_64) libusb dylib from a pinned, hash-verified
 # release tarball, so TetherKitNext.app ships its own copy instead of depending on
-# Homebrew (which no longer supports Intel Macs, upstream issue #2).
+# Homebrew (which does not support Intel Macs).
 #
 #   ./scripts/build-libusb.sh [PREFIX]        # default PREFIX: build/libusb-universal
 #

@@ -1,7 +1,8 @@
 #include "tetherkitnext/common/i18n.h"
 
 // The declaration of ContextSeparator() is in error.h (which does not want to drag in <format>),
-// and the implementation is at the bottom of this file -- including it lets the compiler verify that the declaration and definition agree.
+// and the implementation is at the bottom of this file, including it lets the compiler verify that
+// the declaration and definition agree.
 #include "tetherkitnext/common/error.h"
 
 #include <array>
@@ -15,7 +16,8 @@
 namespace tetherkitnext {
 namespace {
 
-/// Number of messages. Both tables are fixed-length by it, guaranteeing that "added an enum but missed a translation" blows up at compile time.
+/// Number of messages. Both tables are fixed-length by it, guaranteeing that "added an enum but
+/// missed a translation" blows up at compile time.
 constexpr std::size_t kMessageCount = static_cast<std::size_t>(Msg::kMessageCount);
 
 /// The Chinese table.
@@ -32,11 +34,13 @@ constexpr std::array<std::string_view, kMessageCount> kEnglishTable{
 #undef TETHERKITNEXT_MESSAGE
 };
 
-/// The current language. Process-wide single state, using an atomic rather than a mutex: every message needs to read it.
+/// The current language. Process-wide single state, using an atomic rather than a mutex: every
+/// message needs to read it.
 ///
-/// Default is English rather than Chinese: this table's call sites are all over the library's internals, and the host (CLI / GUI) overrides it at startup
-/// immediately with SetLanguage. English is chosen as the default because "nobody ever set a language" usually means
-/// the caller is a third-party binding, and English is more likely to be understood than Chinese.
+/// Default is English rather than Chinese: this table's call sites are all over the library's
+/// internals, and the host (CLI / GUI) overrides it at startup immediately with SetLanguage.
+/// English is chosen as the default because "nobody ever set a language" usually means the caller
+/// is a third-party binding, and English is more likely to be understood than Chinese.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
 std::atomic<Language> g_language{Language::kEnglish};
 
@@ -60,8 +64,9 @@ std::atomic<Language> g_language{Language::kEnglish};
 
 /// Reads an environment variable; returns an empty view when unset or an empty string.
 [[nodiscard]] std::string_view ReadEnvironment(const char* name) noexcept {
-  // getenv is flagged by concurrency-mt-unsafe because it is unsafe when concurrent with setenv. Here it
-  // is read only once at process startup, before any worker thread is started, and the whole project never calls setenv.
+  // getenv is flagged by concurrency-mt-unsafe because it is unsafe when concurrent with setenv.
+  // Here it is read only once at process startup, before any worker thread is started, and the
+  // whole project never calls setenv.
   // NOLINTNEXTLINE(concurrency-mt-unsafe)
   const char* value = std::getenv(name);
   if (value == nullptr || *value == '\0') {
@@ -86,14 +91,16 @@ Language LanguageFromLocaleString(std::string_view locale) noexcept {
 
 Language DetectLanguageFromEnvironment() noexcept {
   // The order follows POSIX: LC_ALL overrides LC_MESSAGES, and LC_MESSAGES overrides LANG.
-  // TETHERKITNEXT_LANG comes first, so users can change only this program without touching locale settings.
+  // TETHERKITNEXT_LANG comes first, so users can change only this program without touching locale
+  // settings.
   for (const char* name : {"TETHERKITNEXT_LANG", "LC_ALL", "LC_MESSAGES", "LANG"}) {
     const std::string_view value = ReadEnvironment(name);
     if (value.empty()) {
       continue;
     }
-    // Once the first non-empty value is found it is decided and we do not look further -- otherwise LANG=zh_CN would be
-    // interfered with by anything other than an empty value further down, and the semantics would not match POSIX either.
+    // Once the first non-empty value is found it is decided and we do not look further; otherwise
+    // LANG=zh_CN would be interfered with by anything other than an empty value further down, and
+    // the semantics would not match POSIX either.
     return LanguageFromLocaleString(value);
   }
   return Language::kEnglish;
@@ -142,14 +149,17 @@ std::string FormatMessage(Msg id, std::format_args args) noexcept {
   try {
     return std::vformat(pattern, args);
   } catch (...) {  // NOLINT(bugprone-empty-catch)
-    // This can only be that the placeholders in a translation do not match the call site (tests will catch it, but at runtime we would rather degrade than
-    // throw). Fall back to the unsubstituted original text: incomplete information is still better than losing the whole message.
+    // This can only be that the placeholders in a translation do not match the call site (tests
+    // will catch it, but at runtime we would rather degrade than throw). Fall back to the
+    // unsubstituted original text: incomplete information is still better than losing the whole
+    // message.
     return std::string{pattern};
   }
 }
 
 std::string_view ContextSeparator() noexcept {
-  // Chinese uses a full-width colon (no spaces around it); English uses a half-width colon plus a space.
+  // Chinese uses a full-width colon (no spaces around it); English uses a half-width colon plus a
+  // space.
   return GetLanguage() == Language::kChinese ? "：" : ": ";
 }
 

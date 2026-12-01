@@ -25,7 +25,8 @@ void ConfigureCurrentThread(std::string_view name, ThreadRole role) noexcept {
   // Passing 0 for relative_priority means the default priority within that QoS class.
   const int rc = ::pthread_set_qos_class_self_np(qos, 0);
   if (rc != 0) {
-    // A QoS setting failure does not affect functionality, only performance, so it only warns and returns no error.
+    // A QoS setting failure does not affect functionality, only performance, so it only warns and
+    // returns no error.
     TETHERKITNEXT_WARN_TR(Msg::kCommonThreadQosFailed, static_cast<int>(qos), rc);
   }
 }

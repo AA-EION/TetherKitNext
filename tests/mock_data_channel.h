@@ -1,12 +1,13 @@
 // In-memory RNDIS data channel, for driving the bridge layer offline.
 //
 // It plays the "USB device" side:
-//   * After StartReceiving, InjectFromDevice can be used to inject "frames sent by the device", and an
-//     internal producer thread pushes them into the bridge layer's RX queue -- simulating the role of the libusb event thread;
+//   * After StartReceiving, InjectFromDevice can be used to inject "frames sent by the device", and
+//     an internal producer thread pushes them into the bridge layer's RX queue; simulating the role
+//     of the libusb event thread;
 //   * SendFrames accepts "frames the host wants to send to the device", for tests to assert.
 //
-// This way the bridge layer's threading model, batching, backpressure and statistics can be fully tested on machines without a USB device,
-// including concurrency correctness under TSan.
+// This way the bridge layer's threading model, batching, backpressure and statistics can be fully
+// tested on machines without a USB device, including concurrency correctness under TSan.
 #pragma once
 
 #include <algorithm>
@@ -53,7 +54,8 @@ class MockDataChannel final : public usb::DataChannel {
       return std::unexpected(Error::Generic("mock: send failure injected by the test"));
     }
 
-    // Simulates the limited capacity of the transfer pool: accepts at most accept_limit_ frames at a time, and anything beyond is backpressure.
+    // Simulates the limited capacity of the transfer pool: accepts at most accept_limit_ frames at
+    // a time, and anything beyond is backpressure.
     const std::uint32_t limit = accept_limit_.load(std::memory_order_acquire);
     const auto accepted =
         static_cast<std::uint32_t>(std::min<std::size_t>(frames.size(), limit));
@@ -84,7 +86,8 @@ class MockDataChannel final : public usb::DataChannel {
   void Shutdown() override {
     receiving_.store(false, std::memory_order_release);
     shutdown_called_.store(true, std::memory_order_release);
-    // Wakes threads that may be waiting for capacity in WaitForSendCapacity (the same empty-critical-section idiom as the real implementation).
+    // Wakes threads that may be waiting for capacity in WaitForSendCapacity (the same
+    // empty-critical-section idiom as the real implementation).
     { const std::lock_guard<std::mutex> guard(wait_mutex_); }
     wait_cv_.notify_all();
   }
@@ -101,7 +104,8 @@ class MockDataChannel final : public usb::DataChannel {
     return async_send_errors_.load(std::memory_order_relaxed);
   }
 
-  /// Simulates errors happening in the asynchronous completion callback (in the real implementation they come from STALL / transfer failures).
+  /// Simulates errors happening in the asynchronous completion callback (in the real implementation
+  /// they come from STALL / transfer failures).
   void InjectAsyncSendError() noexcept {
     async_send_errors_.fetch_add(1, std::memory_order_relaxed);
   }
@@ -112,8 +116,9 @@ class MockDataChannel final : public usb::DataChannel {
 
   /// Pushes a batch of "frames sent by the device" directly into the bridge layer's RX queue.
   ///
-  /// Goes through BatchWrite, consistent with the real libusb callback path. Returns the number of frames actually enqueued
-  /// (fewer than requested when the queue is full, which is exactly the drop path under test).
+  /// Goes through BatchWrite, consistent with the real libusb callback path. Returns the number of
+  /// frames actually enqueued (fewer than requested when the queue is full, which is exactly the
+  /// drop path under test).
   [[nodiscard]] std::uint32_t InjectFromDevice(
       const std::vector<std::vector<std::byte>>& frames) {
     if (rx_ring_ == nullptr) {
@@ -138,10 +143,11 @@ class MockDataChannel final : public usb::DataChannel {
     return accepted;
   }
 
-  /// Sets the maximum number of frames one SendFrames accepts. Setting 0 can simulate the transfer pool being completely full (backpressure).
+  /// Sets the maximum number of frames one SendFrames accepts. Setting 0 can simulate the transfer
+  /// pool being completely full (backpressure).
   ///
-  /// Going from 0 back to non-zero is equivalent to "transfer complete, slot returned", and wakes the bridge layer's TX thread
-  /// waiting in WaitForSendCapacity.
+  /// Going from 0 back to non-zero is equivalent to "transfer complete, slot returned", and wakes
+  /// the bridge layer's TX thread waiting in WaitForSendCapacity.
   void SetAcceptLimit(std::uint32_t limit) {
     accept_limit_.store(limit, std::memory_order_release);
     { const std::lock_guard<std::mutex> guard(wait_mutex_); }
@@ -180,7 +186,8 @@ class MockDataChannel final : public usb::DataChannel {
     return receiving_.load(std::memory_order_acquire);
   }
 
-  /// The number of times WaitForSendCapacity was called -- asserts that "the bridge layer really is waiting rather than dropping".
+  /// The number of times WaitForSendCapacity was called; asserts that "the bridge layer really is
+  /// waiting rather than dropping".
   [[nodiscard]] std::uint64_t WaitCalls() const noexcept {
     return wait_calls_.load(std::memory_order_relaxed);
   }

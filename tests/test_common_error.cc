@@ -72,10 +72,11 @@ TEST_CASE("the libusb domain renders the libusb error name") {
 }
 
 TEST_CASE("the RNDIS domain prints the raw status code") {
-  // tk_common **deliberately does not know** the symbolic names of RNDIS status codes -- that table exists in only
-  // one place, rndis/protocol.cc (a single source, avoiding inconsistency between two places). So Error::ToString()
-  // here is only responsible for outputting the hexadecimal value; the symbolic name is spliced into the context string by the rndis layer when it constructs the Error
-  // (see MakeStatusError in rndis/messages.cc).
+  // tk_common **does not know** the symbolic names of RNDIS status codes; that table exists in only
+  // one place, rndis/protocol.cc (a single source, avoiding inconsistency between two places). So
+  // Error::ToString() here is only responsible for outputting the hexadecimal value; the symbolic
+  // name is spliced into the context string by the rndis layer when it constructs the Error (see
+  // MakeStatusError in rndis/messages.cc).
   const Error error = Error::FromRndisStatus(0xC00000BBU, "querying the OID failed");
   const std::string text = error.ToString();
   CHECK(text.find("querying the OID failed") != std::string::npos);

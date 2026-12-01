@@ -1,9 +1,11 @@
 // Unit tests of the C ABI layer.
 //
-// Covers the places where "a mistake does not crash on the spot, but shows up on the GUI as garbled text or a security hole":
-// UTF-8 boundary truncation, NIC name validation, the drop semantics of the log ring buffer.
+// Covers the places where "a mistake does not crash on the spot, but shows up on the GUI as garbled
+// text or a security hole": UTF-8 boundary truncation, NIC name validation, the drop semantics of
+// the log ring buffer.
 //
-// Sessions and NIC configuration need root and a real device, so they are not tested here -- only their argument-validation branches are tested.
+// Sessions and NIC configuration need root and a real device, so they are not tested here, only
+// their argument-validation branches are tested.
 #include "tetherkitnext/capi/tetherkitnext_c.h"
 #include "tetherkitnext/common/logging.h"
 
@@ -38,8 +40,9 @@ TEST_CASE("CopyText writes nothing when capacity is 0 or the destination is null
 }
 
 TEST_CASE("CopyText truncates on a UTF-8 character boundary") {
-  // "设备" ("device") = 6 bytes (3 bytes per character). With a capacity of 6 bytes (5 usable + the terminator),
-  // only the first character fits; cutting hard by bytes would leave half of "备", and on the Swift side the whole string would become replacement characters.
+  // "设备" ("device") = 6 bytes (3 bytes per character). With a capacity of 6 bytes (5 usable + the
+  // terminator), only the first character fits; cutting hard by bytes would leave half of "备", and
+  // on the Swift side the whole string would become replacement characters.
   std::array<char, 6> buffer{};
   CopyText(buffer.data(), buffer.size(), "设备");
   CHECK(std::string{buffer.data()} == "设");
@@ -89,7 +92,8 @@ using tetherkitnext::capi::DeviceIdentity;
 using tetherkitnext::capi::ReconcileDeviceStrings;
 using tetherkitnext::capi::RememberedDeviceStrings;
 
-/// Builds an enumeration result with identity and strings already filled in. Passing an empty string for a string means "not read this time".
+/// Builds an enumeration result with identity and strings already filled in. Passing an empty
+/// string for a string means "not read this time".
 tk_device_info_t DeviceInfo(const DeviceIdentity& identity, const char* manufacturer,
                             const char* product, const char* serial) {
   tk_device_info_t info{};
@@ -106,8 +110,8 @@ tk_device_info_t DeviceInfo(const DeviceIdentity& identity, const char* manufact
 }  // namespace
 
 TEST_CASE("ReconcileDeviceStrings backfills the last name read successfully when a read fails") {
-  // The scenario is that real defect on the GUI: after connecting the device is held exclusively and strings cannot be read,
-  // and "vivo iQOO Z10x" degrades into "USB device 2d95:600b".
+  // The scenario is that real defect on the GUI: after connecting the device is held exclusively
+  // and strings cannot be read, and "vivo iQOO Z10x" degrades into "USB device 2d95:600b".
   const DeviceIdentity phone{.bus_number = 0, .device_address = 1,
                              .vendor_id = 0x2d95, .product_id = 0x600b};
   std::vector<RememberedDeviceStrings> memory;
@@ -159,7 +163,8 @@ TEST_CASE(
     ReconcileDeviceStrings(memory, {}, infos);
     CHECK(memory.empty());
 
-    // Re-plugged with the same identity (possibly already another device of the same model), cannot be read -> better to show VID:PID.
+    // Re-plugged with the same identity (possibly already another device of the same model), cannot
+    // be read -> better to show VID:PID.
     infos = {DeviceInfo(old_phone, "", "", "")};
     ReconcileDeviceStrings(memory, {std::vector<DeviceIdentity>{old_phone}}, infos);
     CHECK(std::string{infos[0].product}.empty());
@@ -178,8 +183,8 @@ TEST_CASE("ReconcileDeviceStrings keeps an honest empty string for devices witho
 }
 
 TEST_CASE("ReconcileDeviceStrings keeps the memory of a device that is present but not filled in") {
-  // When the caller's array capacity is insufficient, present is longer than infos -- the excess was merely not filled,
-  // not unplugged.
+  // When the caller's array capacity is insufficient, present is longer than infos; the excess was
+  // merely not filled, not unplugged.
   const DeviceIdentity first{.bus_number = 0, .device_address = 1,
                              .vendor_id = 0x2d95, .product_id = 0x600b};
   const DeviceIdentity second{.bus_number = 0, .device_address = 2,
@@ -197,7 +202,8 @@ TEST_CASE("ReconcileDeviceStrings keeps the memory of a device that is present b
   ReconcileDeviceStrings(memory, both, infos);
   CHECK(memory.size() == 2);
 
-  // Afterwards, when the second is filled again and cannot be read, the memory is still there and can backfill.
+  // Afterwards, when the second is filled again and cannot be read, the memory is still there and
+  // can backfill.
   infos = {DeviceInfo(second, "", "", "")};
   ReconcileDeviceStrings(memory, both, infos);
   CHECK(std::string{infos[0].product} == "Pixel");
@@ -238,8 +244,8 @@ TEST_CASE("tk_check_environment always succeeds and reports its findings in the 
 TEST_CASE("tk_list_devices can return just the count") {
   std::size_t count = 0;
   tk_error_t error{};
-  // The development machine usually has no RNDIS device plugged in, so here we only verify "the call succeeds and does not write out of bounds",
-  // without asserting a specific count.
+  // The development machine usually has no RNDIS device plugged in, so here we only verify "the
+  // call succeeds and does not write out of bounds", without asserting a specific count.
   const tk_result_t result = tk_list_devices(nullptr, 0, &count, false, &error);
   CHECK(result == TK_OK);
   CHECK(std::strlen(error.message) == 0);
@@ -252,10 +258,9 @@ TEST_CASE("tk_list_devices can return just the count") {
 TEST_CASE("repeated enumeration does not reinitialize libusb") {
   // The GUI refreshes the device list periodically. If every enumeration created a new libusb
   // context, every time it would start and stop one event thread and one IOKit runloop thread, and
-  // the log would be flooded with "libusb initialized"
-  // -- this problem really happened, and this test case pins the fix.
-  // The check below matches the English log text; without pinning it could
-  // never match under another language and would pass vacuously.
+  // the log would be flooded with "libusb initialized"; this problem really happened, and this test
+  // case pins the fix. The check below matches the English log text; without pinning it could never
+  // match under another language and would pass vacuously.
   const tetherkitnext::testing::ScopedLanguage guard{tetherkitnext::Language::kEnglish};
   tk_enable_log_capture(true);
   const tetherkitnext::LogLevel saved_level = tetherkitnext::GetLogLevel();
@@ -265,7 +270,8 @@ TEST_CASE("repeated enumeration does not reinitialize libusb") {
   std::array<tk_log_record_t, 64> records{};
   std::uint64_t dropped = 0;
 
-  // Enumerate once first and clear the log, making sure the shared context has been established (the first initialization is supposed to happen).
+  // Enumerate once first and clear the log, making sure the shared context has been established
+  // (the first initialization is supposed to happen).
   tk_list_devices(nullptr, 0, &count, false, nullptr);
   while (tk_drain_logs(records.data(), records.size(), &dropped) > 0) {
   }
@@ -378,7 +384,8 @@ TEST_CASE("tk_session_config_init fills in usable defaults") {
   CHECK(config.rx_transfer_kib > 0);
   CHECK(config.max_transfer_kib > 0);
   CHECK(config.bpf_buffer_kib > 0);
-  // The device filter defaults to unrestricted, otherwise the GUI could not filter any device right from the start.
+  // The device filter defaults to unrestricted, otherwise the GUI could not filter any device right
+  // from the start.
   CHECK(config.vendor_id == 0);
   CHECK(config.product_id == 0);
 }
@@ -450,7 +457,8 @@ TEST_CASE("RunTool collects the child's output and exit code") {
 }
 
 TEST_CASE("RunTool merges stderr, and a non-zero exit is not a call failure") {
-  // sh -c 'echo boom >&2; exit 3': verifies that stderr is also collected and the exit code is carried back as-is.
+  // sh -c 'echo boom >&2; exit 3': verifies that stderr is also collected and the exit code is
+  // carried back as-is.
   const auto result =
       tetherkitnext::capi::RunTool("/bin/sh", {"-c", "echo boom >&2; exit 3"});
   REQUIRE(result.has_value());
@@ -460,8 +468,9 @@ TEST_CASE("RunTool merges stderr, and a non-zero exit is not a call failure") {
 }
 
 TEST_CASE("RunTool reads output larger than the pipe buffer (no deadlock)") {
-  // The pipe buffer is 64 KiB. It must be drained first and then waitpid, otherwise once the child fills it it blocks,
-  // and we wait on waitpid, and both sides freeze. This test case pins that order.
+  // The pipe buffer is 64 KiB. It must be drained first and then waitpid, otherwise once the child
+  // fills it it blocks, and we wait on waitpid, and both sides freeze. This test case pins that
+  // order.
   const auto result = tetherkitnext::capi::RunTool(
       "/bin/sh", {"-c", "for i in $(seq 1 20000); do echo 0123456789; done"});
   REQUIRE(result.has_value());
@@ -470,8 +479,8 @@ TEST_CASE("RunTool reads output larger than the pipe buffer (no deadlock)") {
 }
 
 TEST_CASE("RunTool children inherit only stdin/stdout/stderr") {
-  // A descriptor without FD_CLOEXEC, like the daemon's BPF or routing
-  // sockets: POSIX_SPAWN_CLOEXEC_DEFAULT must keep it out of the child.
+  // A descriptor without FD_CLOEXEC, like the daemon's BPF or routing sockets:
+  // POSIX_SPAWN_CLOEXEC_DEFAULT must keep it out of the child.
   std::array<int, 2> leaked{-1, -1};
   REQUIRE(::pipe(leaked.data()) == 0);
   const std::string probe =
@@ -514,7 +523,8 @@ TEST_CASE("refuses to touch non-feth interfaces") {
   tk_ip_config_init(&config);
   tk_error_t error{};
 
-  // This is the most important line of defense of this module: mistakenly passing en0 would wipe out the user's Wi-Fi configuration.
+  // This is the most important line of defense of this module: mistakenly passing en0 would wipe
+  // out the user's Wi-Fi configuration.
   CHECK(tk_net_apply("en0", &config, &error) == TK_ERR_INVALID_ARGUMENT);
   CHECK(std::string{error.message}.find("en0") != std::string::npos);
 
@@ -542,8 +552,9 @@ TEST_CASE("write operations without root return TK_ERR_PERMISSION") {
 }
 
 TEST_CASE("querying a missing feth interface succeeds with empty results instead of failing") {
-  // The GUI also refreshes network state when a session has not started, and the NIC does not exist then -- this case must be
-  // "no address" rather than "query failed", otherwise a false error would hang on the UI forever.
+  // The GUI also refreshes network state when a session has not started, and the NIC does not exist
+  // then; this case must be "no address" rather than "query failed", otherwise a false error would
+  // hang on the UI forever.
   tk_net_state_t state{};
   tk_error_t error{};
   CHECK(tk_net_query("feth99", &state, &error) == TK_OK);

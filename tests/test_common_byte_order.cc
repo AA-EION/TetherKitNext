@@ -1,6 +1,7 @@
 // Unit tests of byte_order.h.
 //
-// Key verification: unaligned access must be correct (the offset of an RNDIS message in the USB buffer is not guaranteed to be aligned).
+// Key verification: unaligned access must be correct (the offset of an RNDIS message in the USB
+// buffer is not guaranteed to be aligned).
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -53,8 +54,9 @@ TEST_CASE("a stored value reads back unchanged") {
 }
 
 TEST_CASE("loads and stores at unaligned offsets are correct") {
-  // This is the scenario most prone to errors in this project: the start offset of the Ethernet frame after REMOTE_NDIS_PACKET_MSG
-  // is determined by the device's DataOffset and may be arbitrary.
+  // This is the scenario most prone to errors in this project: the start offset of the Ethernet
+  // frame after REMOTE_NDIS_PACKET_MSG is determined by the device's DataOffset and may be
+  // arbitrary.
   std::array<std::byte, 32> buffer{};
   for (std::size_t offset = 0; offset < 8; ++offset) {
     StoreLe32(buffer.data() + offset, 0xCAFEBABEU);

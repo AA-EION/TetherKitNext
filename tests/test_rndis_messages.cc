@@ -1,8 +1,9 @@
 // Unit tests of RNDIS control message encoding/decoding.
 //
 // Key coverage:
-//   1. The base point of offset fields is "message start + 8" -- this is RNDIS's number one trap;
-//   2. RESET_MSG / RESET_CMPLT **have no** RequestId, and their field offsets differ from other messages;
+//   1. The base point of offset fields is "message start + 8"; this is RNDIS's number one trap;
+//   2. RESET_MSG / RESET_CMPLT **have no** RequestId, and their field offsets differ from other
+//     messages;
 //   3. The InformationBufferLength rules for variable-length / fixed-length OIDs are opposite;
 //   4. The base point of INDICATE_STATUS's StatusBufferOffset is contradictory in the spec;
 //   5. Normalization of device quirks (MaxPacketsPerMessage=0, alignment factor out of range,
@@ -112,7 +113,8 @@ TEST_CASE("status codes and OIDs have names") {
   CHECK(OidName(0x0001'010EU) == "OID_GEN_CURRENT_PACKET_FILTER");
   CHECK(OidName(0xDEAD'BEEFU).empty());
   CHECK(MessageTypeName(0x8000'0002U) == "REMOTE_NDIS_INITIALIZE_CMPLT");
-  // The CONDIS message family must be recognizable (even though unsupported), rather than reported as "unknown".
+  // The CONDIS message family must be recognizable (even though unsupported), rather than reported
+  // as "unknown".
   CHECK(MessageTypeName(0x0000'8001U) == "RNDIS_MSG_MP_CREATE_VC");
   CHECK(IsCondis(0x0000'8001U));
   CHECK_FALSE(IsCondis(ToRaw(MessageType::kPacket)));
@@ -308,7 +310,8 @@ TEST_CASE(
 }
 
 TEST_CASE("encode QUERY_MSG: variable-length OIDs have length 0") {
-  // Undocumented behavior of ActiveSync: passing a non-zero length for a variable-length OID gets rejected.
+  // Undocumented behavior of ActiveSync: passing a non-zero length for a variable-length OID gets
+  // rejected.
   std::array<std::byte, 128> buffer{};
   const auto written = Encode(QueryRequest{.request_id = 4,
                                            .oid = Oid::kGenSupportedList,
@@ -343,8 +346,8 @@ TEST_CASE("decode QUERY_CMPLT: the information buffer is located from the +8 bas
 }
 
 TEST_CASE("decode QUERY_CMPLT: 'not supported' from the device is not fatal") {
-  // An optional OID (such as OID_GEN_PHYSICAL_MEDIUM) returning NOT_SUPPORTED is a normal situation,
-  // and decoding must return successfully and hand the status to the caller to judge.
+  // An optional OID (such as OID_GEN_PHYSICAL_MEDIUM) returning NOT_SUPPORTED is a normal
+  // situation, and decoding must return successfully and hand the status to the caller to judge.
   auto buffer = MakeMessage(MessageType::kQueryComplete, kQueryCmpltHeaderBytes);
   StoreLe32(buffer.data() + kQueryCmpltStatusOffset, ToRaw(StatusCode::kNotSupported));
   const auto complete = DecodeQueryComplete(buffer);
@@ -385,7 +388,7 @@ TEST_CASE("decode SET_CMPLT") {
 }
 
 // ---------------------------------------------------------------------------
-// RESET -- field offsets differ from other messages
+// RESET: field offsets differ from other messages
 // ---------------------------------------------------------------------------
 
 TEST_CASE("encode RESET_MSG: offset 8 is Reserved, not RequestId") {
@@ -448,7 +451,7 @@ TEST_CASE("the host can encode KEEPALIVE_CMPLT too (the device may start a keep-
 }
 
 // ---------------------------------------------------------------------------
-// INDICATE_STATUS -- tolerant handling of the contradictory base point
+// INDICATE_STATUS: tolerant handling of the contradictory base point
 // ---------------------------------------------------------------------------
 
 TEST_CASE("decode INDICATE_STATUS: MEDIA_CONNECT has no payload") {
@@ -495,14 +498,15 @@ TEST_CASE("decode INDICATE_STATUS: reading from the message start also works") {
 
   const auto indication = DecodeIndicateStatus(buffer);
   REQUIRE(indication.has_value());
-  // The +8 interpretation would go out of bounds (8+20+8=36 > 28), so fall back to the literal interpretation.
+  // The +8 interpretation would go out of bounds (8+20+8=36 > 28), so fall back to the literal
+  // interpretation.
   REQUIRE(indication->status_buffer.size() == kDiagnosticInfoBytes);
   CHECK(indication->diagnostic_status == 0xAAU);
 }
 
 TEST_CASE("decode INDICATE_STATUS: succeeds even when both bases are out of bounds") {
-  // Key behavior: the status itself is useful (it may be MEDIA_DISCONNECT),
-  // and the link must not be judged dead just because an optional payload cannot be parsed.
+  // Key behavior: the status itself is useful (it may be MEDIA_DISCONNECT), and the link must not
+  // be judged dead just because an optional payload cannot be parsed.
   auto buffer = MakeMessage(MessageType::kIndicateStatus, kIndicateStatusHeaderBytes);
   StoreLe32(buffer.data() + kIndicateStatusStatusOffset, ToRaw(StatusCode::kMediaDisconnect));
   StoreLe32(buffer.data() + kIndicateStatusBufferLengthOffset, 4096);  // lie

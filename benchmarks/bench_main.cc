@@ -1,7 +1,7 @@
 // Performance benchmark entry point.
 //
-// The output is a complete Markdown document (on standard output), which can be redirected directly into
-// docs/BENCHMARKS.md:
+// The output is a complete Markdown document (on standard output), which can be redirected directly
+// into docs/BENCHMARKS.md:
 //
 //   ./build-rel/bin/tetherkitnext_bench > docs/BENCHMARKS.md
 //
@@ -18,8 +18,8 @@
 #include "tetherkitnext/version.h"
 
 int main() {
-  // The benchmark thread itself also runs with the data path's QoS, otherwise it might be scheduled onto efficiency cores,
-  // and the measured numbers would be worse than at actual runtime.
+  // The benchmark thread itself also runs with the data path's QoS, otherwise it might be scheduled
+  // onto efficiency cores, and the measured numbers would be worse than at actual runtime.
   tetherkitnext::ConfigureCurrentThread("bench", tetherkitnext::ThreadRole::kDataPath);
 
   const std::string version{tetherkitnext::GetVersionString()};
@@ -45,14 +45,15 @@ int main() {
     tetherkitnext::bench::PrintMarkdownReport(runner.RunAll(), "RNDIS codec (tk_rndis)");
   }
   {
-    // The link layer needs root. When skipped, a trace must also be left in the report -- otherwise the reader cannot tell whether this report
-    // means "tested and fine" or "not tested at all".
+    // The link layer needs root. When skipped, a trace must also be left in the report; otherwise
+    // the reader cannot tell whether this report means "tested and fine" or "not tested at all".
     tetherkitnext::bench::Runner runner;
     std::string skip_reason;
     if (tetherkitnext::bench::RegisterNetBenchmarks(runner, skip_reason)) {
       tetherkitnext::bench::PrintMarkdownReport(runner.RunAll(),
                                                 "feth / BPF link layer (tk_net, needs root)");
-      // It must be torn down here and cannot be left to static destruction -- see bench_net.h for the reason.
+      // It must be torn down here and cannot be left to static destruction; see bench_net.h for the
+      // reason.
       tetherkitnext::bench::ShutdownNetBenchmarks();
     } else {
       std::printf("## feth / BPF link layer (tk_net, needs root)\n\n");

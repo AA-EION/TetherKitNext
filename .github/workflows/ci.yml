@@ -5,18 +5,18 @@
 # (macos-15-intel) that we use to prove the universal binary really runs on
 # x86_64 hardware, not just under Rosetta.
 #
-# ★ Shared-runner policy (AGENTS.md section 10, CONTRIBUTING.md) ★
+# Shared-runner policy (AGENTS.md section 10, CONTRIBUTING.md)
 #
-#   macOS runners are a shared, scarce resource (a handful of concurrent jobs
-#   per account, long queues at peak). The `plan` job (Linux, seconds) picks:
+#   macOS runners are a shared, scarce resource (a handful of concurrent jobs per account, long
+#   queues at peak). The `plan` job (Linux, seconds) picks:
 #     skip  docs-only change            → no macOS job at all
 #     fast  draft pull request          → 2 macOS jobs: macOS 26 build + unit +
 #                                         root feth tests, universal app + DMG
 #     full  ready PR, main, weekly,     → every OS, Intel install test, macOS 27
 #           manual run                    GUI, ThreadSanitizer (+ DMG Finder
 #                                         check when the DMG scripts change)
-#   Nothing is merged or released without the full set. `CI result` is the
-#   single check to require in branch protection: it always reports.
+#   Nothing is merged or released without the full set. `CI result` is the single check to require
+#   in branch protection: it always reports.
 
 name: CI
 
@@ -211,7 +211,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # Newest Xcode *26*, deliberately not 27: a libusb built with the macOS
+      # Newest Xcode *26*, not 27: a libusb built with the macOS
       # 27 SDK segfaults during device enumeration on macOS 15 and 26 (seen in
       # CI, see AGENTS.md pitfall 33). Shipping builds stay on the 26 SDK until
       # that is understood; the xcode-27 jobs cover building on macOS 27.
@@ -252,8 +252,7 @@ jobs:
             [ -d "$f" ] && f="$f/$(basename "$f" .framework)"
             printf '%-60s %s\n' "${f#dist/}" "$(lipo -archs "$f")"
           done
-          # The daemon refuses to run outside launchd (and the legacy
-          # --install setuid mode is gone): it must exit non-zero, promptly.
+          # The daemon refuses to run outside launchd: it must exit non-zero, promptly.
           if perl -e 'alarm 10; exec @ARGV' "$app/Contents/MacOS/tetherkitnext-helper" --install; then
             echo "::error::tetherkitnext-helper ran outside launchd"; exit 1
           fi
@@ -383,7 +382,7 @@ jobs:
       - name: Toolchain
         run: |
           sw_vers; uname -m
-          # This job is the macOS 27 / Xcode 27 check: newest Xcode on purpose.
+          # This job is the macOS 27 / Xcode 27 check: newest Xcode.
           latest="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
           sudo xcode-select -s "${latest}"
           xcodebuild -version; swift --version

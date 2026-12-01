@@ -72,7 +72,8 @@ TEST_CASE("rate sampling converts bytes to Mbps") {
   const auto report = sampler.Sample(counters);
 
   CHECK(report.seconds > 0.0);
-  // It ran only about 20 ms, so the rate is amplified by about 50x; here we only verify whether the conversion relation is self-consistent.
+  // It ran only about 20 ms, so the rate is amplified by about 50x; here we only verify whether the
+  // conversion relation is self-consistent.
   const double expected_mbps = 12'500'000.0 * 8.0 / 1'000'000.0 / report.seconds;
   CHECK(report.rx_mbps == doctest::Approx(expected_mbps).epsilon(0.01));
   CHECK(report.rx_avg_batch == doctest::Approx(8000.0));
@@ -100,8 +101,9 @@ TEST_CASE(
     "the periodic timer advances by accumulated deadlines and does not drift with scheduling "
     "delay") {
   const tetherkitnext::Nanos now = MonotonicNanos();
-  // `now` must be passed in explicitly as the timing origin. If the constructor reads the clock itself, the moment it reads
-  // would be slightly later than `now` here, so "now + period" would not yet be expired, and the assertion would fail at random.
+  // `now` must be passed in explicitly as the timing origin. If the constructor reads the clock
+  // itself, the moment it reads would be slightly later than `now` here, so "now + period" would
+  // not yet be expired, and the assertion would fail at random.
   PeriodicTimer timer(10 * kNanosPerMilli, now);
 
   CHECK_FALSE(timer.Expired(now));
@@ -119,7 +121,8 @@ TEST_CASE("a periodic timer more than a period behind does not fire a burst of c
   const tetherkitnext::Nanos now = MonotonicNanos();
   PeriodicTimer timer(10 * kNanosPerMilli, now);
 
-  // The thread wakes only after being suspended for 1 second: it should trigger only once, then align to after the current moment.
+  // The thread wakes only after being suspended for 1 second: it should trigger only once, then
+  // align to after the current moment.
   const tetherkitnext::Nanos late = now + 1000 * kNanosPerMilli;
   CHECK(timer.Expired(late));
   CHECK_FALSE(timer.Expired(late));

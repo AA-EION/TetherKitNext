@@ -1,15 +1,15 @@
 // For tests: pins the interface language within a scope and restores it on exit.
 //
-// * Why it is needed *
+// Why it is needed:
 //
 //   Every test case that asserts "the error message mentions XXX" depends on the current language.
 //   And the language is **process-wide state**, whose default (English) may also be changed by
-//   other test cases -- without pinning, the success or failure of such cases depends on doctest's
+//   other test cases, without pinning, the success or failure of such cases depends on doctest's
 //   execution order, the hardest kind of intermittent failure to track down.
 //
-//   So: whenever an assertion contains user-facing literal text, pin the language the
-//   assertion is written in, e.g. `const ScopedLanguage guard{Language::kEnglish};`, at the
-//   start of the test case.
+//   So: whenever an assertion contains user-facing literal text, pin the language the assertion is
+//   written in, e.g. `const ScopedLanguage guard{Language::kEnglish};`, at the start of the test
+//   case.
 #pragma once
 
 #include "tetherkitnext/common/i18n.h"

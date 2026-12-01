@@ -1,7 +1,8 @@
 // Unit tests of FrameRing.
 //
-// FrameRing is the core of the RX path: the libusb callback thread writes the unpacked Ethernet frames into it,
-// and the BPF write thread takes them out and write()s. So both semantics and concurrency are tested here.
+// FrameRing is the core of the RX path: the libusb callback thread writes the unpacked Ethernet
+// frames into it, and the BPF write thread takes them out and write()s. So both semantics and
+// concurrency are tested here.
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -21,7 +22,8 @@ using tetherkitnext::kCacheLineSize;
 
 namespace {
 
-/// Builds a frame whose content is self-verifying: the first byte is the sequence number, and the rest are derived from the sequence number.
+/// Builds a frame whose content is self-verifying: the first byte is the sequence number, and the
+/// rest are derived from the sequence number.
 std::vector<std::byte> MakeFrame(std::uint32_t length, std::uint8_t tag) {
   std::vector<std::byte> frame(length);
   for (std::uint32_t i = 0; i < length; ++i) {
@@ -47,7 +49,8 @@ TEST_CASE("capacity is rounded up and the storage cost reported") {
   FrameRing ring(100, 1514);
   CHECK(ring.Capacity() == 128);
   CHECK(ring.MaxFrameBytes() == 1514);
-  // Each slot = 128-byte header + 1514 bytes of data = 1642, rounded up to a multiple of 128 = 1664.
+  // Each slot = 128-byte header + 1514 bytes of data = 1642, rounded up to a multiple of 128 =
+  // 1664.
   CHECK(ring.StorageBytes() == 128 * 1664);
 }
 
@@ -107,7 +110,8 @@ TEST_CASE("BeginWrite/CommitWrite zero-copy path") {
 
 TEST_CASE("mixed frame sizes wrapping repeatedly never mix up data") {
   FrameRing ring(4, 2048);
-  // Capacity 4, run 500 rounds with a different length each round, forcing the indices to wrap around and reuse slots.
+  // Capacity 4, run 500 rounds with a different length each round, forcing the indices to wrap
+  // around and reuse slots.
   for (std::uint32_t round = 0; round < 500; ++round) {
     const auto length = static_cast<std::uint32_t>(14 + (round * 37) % 2000);
     const auto tag = static_cast<std::uint8_t>(round & 0xFFU);
@@ -211,7 +215,8 @@ TEST_CASE("200,000 frames across threads: none lost, none reordered") {
         std::this_thread::yield();
         continue;
       }
-      // Both length and content are determined by the sequence number, so the consumer can verify independently.
+      // Both length and content are determined by the sequence number, so the consumer can verify
+      // independently.
       const auto length = static_cast<std::uint32_t>(14 + (sent % 400));
       const auto tag = static_cast<std::uint8_t>(sent & 0xFFU);
       for (std::uint32_t i = 0; i < length; ++i) {
@@ -317,8 +322,9 @@ TEST_CASE("batch read: views stay valid until release, slots are reused only aft
     }
     CHECK(batch.Next().Empty());  // all taken
     CHECK(batch.Staged() == 4);
-    // Key semantics: not yet released, so all views still point to valid content that has not been overwritten.
-    // This is exactly the precondition for "gather a batch and write it out zero-copy".
+    // Key semantics: not yet released, so all views still point to valid content that has not been
+    // overwritten. This is exactly the precondition for "gather a batch and write it out
+    // zero-copy".
     for (std::size_t i = 0; i < views.size(); ++i) {
       CHECK(views[i].length == 100);
       CHECK(VerifyFrame(views[i].Bytes(), static_cast<std::uint8_t>(0x20 + i)));

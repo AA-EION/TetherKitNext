@@ -1,22 +1,26 @@
-// Configuration of the virtual NIC's connectivity method: DHCP / static IP / revoke, plus readback of the actual in-effect state.
+// Configuration of the virtual NIC's connectivity method: DHCP / static IP / revoke, plus readback
+// of the actual in-effect state.
 //
-// * Why DHCP establishes a real macOS network service *
+// Why DHCP establishes a real macOS network service:
 //
-//   `ipconfig set` only establishes a temporary service under State:/Network/Service. Ordinary traffic can use it,
-//   but when NetworkExtension takes over routing it does not treat such a service as a reliable underlying path: a VPN
-//   provider gets "No network route" even though feth0 still has an address and a scoped route.
+//   `ipconfig set` only establishes a temporary service under State:/Network/Service. Ordinary
+//   traffic can use it, but when NetworkExtension takes over routing it does not treat such a
+//   service as a reliable underlying path: a VPN provider gets "No network route" even though feth0
+//   still has an address and a scoped route.
 //
-//   DHCP mode therefore registers feth in the current network set via SCPreferences / SCNetworkService.
-//   feth has no IOKit node, so public APIs cannot enumerate it; managed_network_service.cc uses only
-//   the BSD-name constructor SPI that Apple itself exports to fill in the SCNetworkInterface, and the subsequent service,
-//   protocol, commit and apply all go through public APIs. The service is removed when the feth is destroyed.
+//   DHCP mode therefore registers feth in the current network set via SCPreferences /
+//   SCNetworkService. feth has no IOKit node, so public APIs cannot enumerate it;
+//   managed_network_service.cc uses only the BSD-name constructor SPI that Apple itself exports to
+//   fill in the SCNetworkInterface, and the subsequent service, protocol, commit and apply all go
+//   through public APIs. The service is removed when the feth is destroyed.
 //
-// * The DNS of a static IP is "best effort + readback verification" *
+// The DNS of a static IP is "best effort + readback verification":
 //
-//   IPConfiguration publishes DNS only in DHCP mode (it comes from DHCP options).
-//   MANUAL mode has no DNS source, so all we can do is add a DNS key to the service it established.
-//   This move is **not verified on real hardware**, so success is never promised to upper layers: tk_net_query always reads back
-//   the resolvers actually in effect in the system, and what the GUI shows is the readback rather than the value we applied.
+//   IPConfiguration publishes DNS only in DHCP mode (it comes from DHCP options). MANUAL mode has
+//   no DNS source, so all we can do is add a DNS key to the service it established. This move is
+//   **not verified on real hardware**, so success is never promised to upper layers: tk_net_query
+//   always reads back the resolvers actually in effect in the system, and what the GUI shows is the
+//   readback rather than the value we applied.
 #include "net_config.h"
 
 #include "tetherkitnext/capi/tetherkitnext_c.h"
@@ -71,15 +75,18 @@ constexpr std::string_view kRoutePath = "/sbin/route";
 
 /// Upper limit of waiting for a DHCP lease.
 ///
-/// Basis for 10 seconds: DHCP DISCOVER retransmits use exponential backoff (1/2/4/8 seconds), and 10 seconds is enough to cover
-/// the first three retransmissions. Any longer and we should tell the user "there is probably no DHCP server on the other side" instead of spinning on.
+/// Basis for 10 seconds: DHCP DISCOVER retransmits use exponential backoff (1/2/4/8 seconds), and
+/// 10 seconds is enough to cover the first three retransmissions. Any longer and we should tell the
+/// user "there is probably no DHCP server on the other side" instead of spinning on.
 constexpr std::chrono::seconds kDhcpLeaseTimeout{10};
 constexpr std::chrono::milliseconds kDhcpPollInterval{250};
-/// How many consecutive times the gateway must read the same value before the lease is considered stable.
+/// How many consecutive times the gateway must read the same value before the lease is considered
+/// stable.
 ///
-/// 8 times x 250 ms = 2 seconds. Basis: Android's USB tethering first hands out a 464XLAT transitional lease
-/// (192.0.0.2 / gateway 192.0.0.1), and measurement shows it is replaced by the real subnet within 1 second; a 2-second quiet period
-/// is enough to span that switch without making "right the first time" devices wait too long for nothing.
+/// 8 times x 250 ms = 2 seconds. Basis: Android's USB tethering first hands out a 464XLAT
+/// transitional lease (192.0.0.2 / gateway 192.0.0.1), and measurement shows it is replaced by the
+/// real subnet within 1 second; a 2-second quiet period is enough to span that switch without
+/// making "right the first time" devices wait too long for nothing.
 constexpr int kDhcpStableSamples = 8;
 
 // ---------------------------------------------------------------------------
@@ -110,17 +117,19 @@ constexpr int kDhcpStableSamples = 8;
 // External tool invocation
 // ---------------------------------------------------------------------------
 
-/// Runs a tool command; a non-zero exit is treated as failure and its output is carried along as-is.
+/// Runs a tool command; a non-zero exit is treated as failure and its output is carried along
+/// as-is.
 ///
-/// Carrying it as-is matters: the error output of ipconfig / route is itself the most accurate diagnostic information,
-/// and relaying it a second time ourselves would only lose information.
+/// Carrying it as-is matters: the error output of ipconfig / route is itself the most accurate
+/// diagnostic information, and relaying it a second time ourselves would only lose information.
 [[nodiscard]] Status RunOrFail(std::string_view executable,
                                const std::vector<std::string>& arguments,
                                std::string_view what) {
   TETHERKITNEXT_ASSIGN_OR_RETURN(const ProcessResult result, RunTool(executable, arguments));
   if (!result.Succeeded()) {
     std::string detail{result.output};
-    // Tool output often has a trailing newline, which looks ugly when spliced into a single-line error.
+    // Tool output often has a trailing newline, which looks ugly when spliced into a single-line
+    // error.
     while (!detail.empty() && (detail.back() == '\n' || detail.back() == '\r')) {
       detail.pop_back();
     }
@@ -133,8 +142,8 @@ constexpr int kDhcpStableSamples = 8;
 
 /// Reads the interface's current IPv4 address; returns std::nullopt when there is no address.
 ///
-/// Uses ioctl rather than `ipconfig getifaddr`: this is the real state in the kernel, going through no
-/// intermediate layer, and needs no forked process.
+/// Uses ioctl rather than `ipconfig getifaddr`: this is the real state in the kernel, going through
+/// no intermediate layer, and needs no forked process.
 [[nodiscard]] std::optional<std::string> QueryAddress(std::string_view interface_name,
                                                       unsigned long request) noexcept {
   const int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
@@ -167,8 +176,9 @@ constexpr int kDhcpStableSamples = 8;
 /// Finds the service ID that IPConfiguration established for this interface.
 ///
 /// The approach is to enumerate `State:/Network/Service/<id>/IPv4` and match by `InterfaceName`,
-/// rather than **guessing** how the service ID is spelled. Measured, the ID obtained from `ipconfig set feth0 DHCP` is
-/// "DHCP-feth0", which looks like it could be assembled directly, but that is an implementation detail, and matching by field is what is reliable.
+/// rather than **guessing** how the service ID is spelled. Measured, the ID obtained from `ipconfig
+/// set feth0 DHCP` is "DHCP-feth0", which looks like it could be assembled directly, but that is an
+/// implementation detail, and matching by field is what is reliable.
 [[nodiscard]] std::optional<std::string> FindServiceId(SCDynamicStoreRef store,
                                                        std::string_view interface_name) {
   const ScopedCFRef<CFStringRef> pattern = MakeCFString("State:/Network/Service/[^/]+/IPv4");
@@ -261,14 +271,15 @@ constexpr int kDhcpStableSamples = 8;
 
 /// Writes DNS servers onto the service that IPConfiguration established.
 ///
-/// WARNING: **A move not verified on real hardware.** What is confirmed is that hand-**fabricating** a whole service is not adopted by IPMonitor
-/// (GUI-SPIKE section 3.2). The bet here is that "adding a DNS key onto a service that is **already properly registered**
-/// will be adopted". Losing the bet is not destructive, DNS just does not take effect -- so failures are only
-/// logged and never make the whole static IP configuration fail. The real result is reported by the readback in tk_net_query.
+/// Not verified on real hardware. What is confirmed is that a hand-fabricated service is not
+/// adopted by IPMonitor (docs/MACOS-NETWORKING-NOTES.md). Assumption: adding a DNS key onto a
+/// service that is already properly registered will be adopted. If it is not, DNS simply does not
+/// take effect, so failures are only logged and never make the whole static IP configuration fail.
+/// The real result is reported by the readback in tk_net_query.
 ///
-/// Also note: values in SCDynamicStore are **held by the session that set them**, and once the session is released the values are gone.
-/// So a process-wide long-lived store is used here (see the explanation of SharedDynamicStore),
-/// and it must never be changed to a locally created one.
+/// Also note: values in SCDynamicStore are **held by the session that set them**, and once the
+/// session is released the values are gone. So a process-wide long-lived store is used here (see
+/// the explanation of SharedDynamicStore), and it must never be changed to a locally created one.
 void TryPublishDns(SCDynamicStoreRef store, std::string_view service_id,
                    const std::vector<std::string>& servers) {
   if (servers.empty()) {
@@ -299,26 +310,29 @@ void TryPublishDns(SCDynamicStoreRef store, std::string_view service_id,
   }
 }
 
-/// Waits for the **newly created** service to publish a **stable** lease, and returns its gateway.
+/// Waits for the newly created service to publish a stable lease, and returns its gateway.
 ///
-/// The judgment uses `InterfaceName` + `Addresses` + `Router` in `State:/Network/Service/<id>/IPv4`,
-/// rather than looking only at the interface address: when an old service has just been removed, the interface still carries the previous address.
+/// The judgment uses `InterfaceName` + `Addresses` + `Router` in
+/// `State:/Network/Service/<id>/IPv4`, rather than looking only at the interface address: when an
+/// old service has just been removed, the interface still carries the previous address.
 ///
-/// * Why we also wait for "stable" *
-///   Android's USB tethering **first** issues a 464XLAT transitional lease
-///   (192.0.0.2 / gateway 192.0.0.1), and only after a few seconds switches to the real 172.19.x.x range. Measured, installing a
-///   scoped route from the first one leaves a route pointing to an invalidated gateway after the device changes leases --
-///   and that is exactly the route NetworkExtension uses when it looks up paths per interface. So the gateway must read the same value
-///   kDhcpStableSamples times in a row to count as stable.
+/// Why we also wait for "stable":
+///   Android's USB tethering first issues a 464XLAT transitional lease (192.0.0.2 / gateway
+///   192.0.0.1), and only after a few seconds switches to the real 172.19.x.x range. Measured,
+///   installing a scoped route from the first one leaves a route pointing to an invalidated gateway
+///   after the device changes leases and that is exactly the route NetworkExtension uses when it
+///   looks up paths per interface. So the gateway must read the same value kDhcpStableSamples times
+///   in a row to count as stable.
 ///
-/// WARNING: Do not query `ConfigMethod` or the `State` in the DHCP dictionary -- **the dynamic store entries of persistent services
-/// do not have these two keys** (measured: a registered service has only Addresses / Router / InterfaceName /
-/// AdditionalRoutes, and the DHCP dictionary has only Lease* and Option_*; those two keys appear only on the temporary service that
-/// `ipconfig set` establishes).
+/// WARNING: Do not query `ConfigMethod` or the `State` in the DHCP dictionary; the dynamic store
+/// entries of persistent services do not have these two keys (measured: a registered service has
+/// only Addresses / Router / InterfaceName / AdditionalRoutes, and the DHCP dictionary has only
+/// Lease* and Option_*; those two keys appear only on the temporary service that `ipconfig set`
+/// establishes).
 ///
-/// `service_id` is nullopt on the transient-service fallback (`ipconfig set
-/// DHCP`), whose ID is only known once IPConfiguration publishes it; it is then
-/// looked up by InterfaceName on every poll.
+/// `service_id` is nullopt on the transient-service fallback (`ipconfig set DHCP`), whose ID is
+/// only known once IPConfiguration publishes it; it is then looked up by InterfaceName on every
+/// poll.
 [[nodiscard]] std::optional<std::string> WaitForStableLease(
     std::string_view interface_name, const std::optional<std::string>& known_service_id) {
   SCDynamicStoreRef store = SharedDynamicStore();
@@ -326,7 +340,8 @@ void TryPublishDns(SCDynamicStoreRef store, std::string_view service_id,
     return std::nullopt;
   }
 
-  // Read once "the gateway this service currently publishes"; if the address and interface name do not match, treat it as not ready yet.
+  // Read once "the gateway this service currently publishes"; if the address and interface name do
+  // not match, treat it as not ready yet.
   const auto published_router = [&]() -> std::optional<std::string> {
     const std::optional<std::string> address = QueryAddress(interface_name, SIOCGIFADDR);
     if (!address.has_value()) {
@@ -369,15 +384,18 @@ void TryPublishDns(SCDynamicStoreRef store, std::string_view service_id,
 
 /// Installs a default route **bound to this interface**.
 ///
-/// A scoped route (RTF_IFSCOPE) is macOS's per-interface independent default route: traffic bound to that interface uses it,
-/// without affecting the system's primary service. IPConfiguration usually installs this one for DHCP services;
-/// but when feth becomes the primary service, macOS may keep only the global default route. It is explicitly filled in here, ensuring that
-/// callers such as NetworkExtension that do route lookups per interface can still find a path.
+/// A scoped route (RTF_IFSCOPE) is macOS's per-interface independent default route: traffic bound
+/// to that interface uses it, without affecting the system's primary service. IPConfiguration
+/// usually installs this one for DHCP services; but when feth becomes the primary service, macOS
+/// may keep only the global default route. It is explicitly filled in here, ensuring that callers
+/// such as NetworkExtension that do route lookups per interface can still find a path.
 ///
-/// Delete first and then add, without using `change`: the interface may have a leftover scoped route pointing to the **old gateway**
-/// (the device changed leases), and `change` has ambiguous semantics for one with the same destination but already invalid,
-/// so deleting and rebuilding is the only way to guarantee exactly one at the end, pointing to the current gateway. A delete failure usually means there was none to begin with,
-/// which is a normal situation, so its result is ignored.
+/// Delete first and then add, without using `change`: the interface may have a leftover scoped
+/// route pointing to the **old gateway** (the device changed leases), and `change` has ambiguous
+/// semantics for one with the same destination but already invalid, so deleting and rebuilding is
+/// the only way to guarantee exactly one at the end, pointing to the current gateway. A delete
+/// failure usually means there was none to begin with, which is a normal situation, so its result
+/// is ignored.
 [[nodiscard]] Status InstallScopedDefaultRoute(std::string_view interface_name,
                                                std::string_view router) {
   const std::vector<std::string> delete_arguments{
@@ -391,21 +409,21 @@ void TryPublishDns(SCDynamicStoreRef store, std::string_view service_id,
 
 /// Changes the **global** default route to the specified gateway.
 ///
-/// ⚠️ On its own this is not enough to send "all traffic" through the phone:
-/// it changes the kernel route but not the DNS resolvers (those follow the
-/// primary *service*), and configd reinstalls the primary service's route on
-/// the next network change. In DHCP mode the real mechanism is putting the
-/// managed service first in the service order (ConfigureManagedDhcpService);
-/// this call only makes the switch immediate, and is the whole story only on
-/// the transient-service fallback and in static mode.
+/// ⚠️ On its own this is not enough to send "all traffic" through the phone: it changes the kernel
+/// route but not the DNS resolvers (those follow the primary *service*), and configd reinstalls the
+/// primary service's route on the next network change. In DHCP mode the real mechanism is putting
+/// the managed service first in the service order (ConfigureManagedDhcpService); this call only
+/// makes the switch immediate, and is the whole story only on the transient-service fallback and in
+/// static mode.
 [[nodiscard]] Status PromoteToGlobalDefaultRoute(std::string_view router) {
   const std::vector<std::string> arguments{"-n", "change", "-inet", "default", std::string{router}};
   if (const auto status = RunOrFail(kRoutePath, arguments, Text(Msg::kCapiWhatSwitchGlobalRoute));
       status) {
     return tetherkitnext::Ok();
   }
-  // The system may currently have no global default route at all (not connected to any network), in which case change fails,
-  // and add should be used. This is exactly the most typical USB tethering scenario and must be handled.
+  // The system may currently have no global default route at all (not connected to any network), in
+  // which case change fails, and add should be used. This is exactly the most typical USB tethering
+  // scenario and must be handled.
   const std::vector<std::string> add_arguments{"-n", "add", "-inet", "default",
                                                std::string{router}};
   return RunOrFail(kRoutePath, add_arguments, Text(Msg::kCapiWhatAddGlobalRoute));
@@ -414,8 +432,8 @@ void TryPublishDns(SCDynamicStoreRef store, std::string_view service_id,
 
 
 [[nodiscard]] Status ApplyDhcp(std::string_view interface_name, bool set_default_route) {
-  // First clear the old service on the same interface. `ipconfig NONE` handles the temporary service left over from before the upgrade;
-  // the SCNetworkService is the service that DHCP actually uses this time.
+  // First clear any existing service on the same interface. `ipconfig NONE` removes a temporary
+  // IPConfiguration service; the SCNetworkService is the service DHCP actually uses.
   TETHERKITNEXT_RETURN_IF_ERROR(tetherkitnext::capi::RemoveManagedNetworkService(interface_name));
   TETHERKITNEXT_RETURN_IF_ERROR(
       RunOrFail(kIpconfigPath, {"set", std::string{interface_name}, "NONE"},
@@ -427,23 +445,22 @@ void TryPublishDns(SCDynamicStoreRef store, std::string_view service_id,
         service_id,
         tetherkitnext::capi::ConfigureManagedDhcpService(interface_name, set_default_route));
   } else {
-    // SPI gone on this macOS: fall back to the transient IPConfiguration
-    // service. Ordinary traffic works; only NetworkExtension VPNs lose the
-    // interface-scoped path (upstream XiaoMiku01/TetherKit#3).
+    // SPI gone on this macOS: fall back to the transient IPConfiguration service. Ordinary traffic
+    // works; only NetworkExtension VPNs lose the interface-scoped path.
     TETHERKITNEXT_RETURN_IF_ERROR(
         RunOrFail(kIpconfigPath, {"set", std::string{interface_name}, "DHCP"},
                   Text(Msg::kCapiWhatStartDhcp)));
   }
 
-  // Wait for a stable lease. IPConfiguration gets the lease, configures scoped DNS, and publishes the service to
-  // the dynamic store; the scoped default route must be filled in explicitly by us (when feth becomes the primary service macOS may keep only the
-  // global route, and NetworkExtension's scoped query for feth would get "No network route").
+  // Wait for a stable lease. IPConfiguration gets the lease, configures scoped DNS, and publishes
+  // the service to the dynamic store; the scoped default route must be filled in explicitly by us
+  // (when feth becomes the primary service macOS may keep only the global route, and
+  // NetworkExtension's scoped query for feth would get "No network route").
   const std::optional<std::string> router = WaitForStableLease(interface_name, service_id);
   if (!router.has_value() && set_default_route && service_id.has_value()) {
-    // "Route all traffic" put our service first in the order before we knew
-    // whether the device has a router. Without one this is a local link (a
-    // drone, a controller, a gadget-mode board): it must not outrank the
-    // Mac's real internet connection. DHCP keeps running in the background;
+    // "Route all traffic" put our service first in the order before we knew whether the device has
+    // a router. Without one this is a local link (a drone, a controller, a gadget-mode board): it
+    // must not outrank the Mac's real internet connection. DHCP keeps running in the background;
     // the user can re-apply once a lease with a router exists.
     if (const auto demoted = tetherkitnext::capi::DemoteManagedNetworkService(interface_name);
         !demoted) {
@@ -451,11 +468,13 @@ void TryPublishDns(SCDynamicStoreRef store, std::string_view service_id,
     }
   }
   if (!router.has_value()) {
-    // There is no address yet -- the other side is probably not doing tethering, and this is the real timeout.
+    // There is no address yet: the other side is probably not doing tethering, and this is the real
+    // timeout.
     if (!QueryAddress(interface_name, SIOCGIFADDR).has_value()) {
       return std::unexpected(Error::Generic(Tr(Msg::kCapiDhcpTimeout, kDhcpLeaseTimeout.count())));
     }
-    // There is an address but the gateway never stabilized: install no default route, to avoid leaving one that points to a stale gateway.
+    // There is an address but the gateway never stabilized: install no default route, to avoid
+    // leaving one that points to a stale gateway.
     if (set_default_route) {
       return std::unexpected(Error::Generic(Tr(Msg::kCapiDhcpNoRouter)));
     }
@@ -467,9 +486,9 @@ void TryPublishDns(SCDynamicStoreRef store, std::string_view service_id,
     routed = PromoteToGlobalDefaultRoute(*router);
   }
   if (!routed && set_default_route && service_id.has_value()) {
-    // Same rule as above: the service was ordered first before we knew routing would
-    // work. Without a working default route it must not stay primary (it would also own
-    // DNS), so hand the Mac back to its other connections.
+    // Same rule as above: the service was ordered first before we knew routing would work. Without
+    // a working default route it must not stay primary (it would also own DNS), so hand the Mac
+    // back to its other connections.
     if (const auto demoted = tetherkitnext::capi::DemoteManagedNetworkService(interface_name);
         !demoted) {
       TETHERKITNEXT_WARN_TR(Msg::kCapiDemoteServiceFailed, demoted.error().ToString());
@@ -601,10 +620,12 @@ void tk_ip_config_init(tk_ip_config_t* out_config) {
     return;
   }
   *out_config = tk_ip_config_t{};
-  // Default DHCP: RNDIS devices almost always come with their own DHCP server, and this is the only option most users need.
+  // Default DHCP: RNDIS devices almost always come with their own DHCP server, and this is the only
+  // option most users need.
   out_config->mode = TK_IP_MODE_DHCP;
-  // Default is **not** to grab the global default route. It is only needed when a higher-priority connected service exists at the same time,
-  // while the typical USB tethering scenario is precisely that no other network is available -- then this NIC is naturally the primary service.
+  // Default is **not** to grab the global default route. It is only needed when a higher-priority
+  // connected service exists at the same time, while the typical USB tethering scenario is
+  // precisely that no other network is available; then this NIC is naturally the primary service.
   out_config->set_default_route = false;
 }
 
@@ -624,8 +645,8 @@ tk_result_t tk_net_apply(const char* interface_name, const tk_ip_config_t* confi
     return TK_ERR_PERMISSION;
   }
 
-  // The strings are fixed-size arrays filled by the caller (a Swift tuple copy, the CLI).
-  // Force NUL termination on a private copy so every later strlen stays inside them.
+  // The strings are fixed-size arrays filled by the caller (a Swift tuple copy, the CLI). Force NUL
+  // termination on a private copy so every later strlen stays inside them.
   tk_ip_config_t safe = *config;
   const auto nul_terminate = [](auto& field) { field[sizeof(field) - 1] = '\0'; };
   nul_terminate(safe.address);
@@ -669,8 +690,9 @@ tk_result_t tk_net_clear(const char* interface_name, tk_error_t* out_error) {
     return TK_ERR_PERMISSION;
   }
 
-  // First remove the DNS key we wrote ourselves (if any), then let IPConfiguration tear down the service.
-  // With the order reversed the service would already be gone, and the key would become an orphan nobody claims.
+  // First remove the DNS key we wrote ourselves (if any), then let IPConfiguration tear down the
+  // service. With the order reversed the service would already be gone, and the key would become an
+  // orphan nobody claims.
   if (SCDynamicStoreRef store = SharedDynamicStore(); store != nullptr) {
     if (const std::optional<std::string> service_id = FindServiceId(store, interface_name);
         service_id.has_value()) {
@@ -699,7 +721,7 @@ tk_result_t tk_net_query(const char* interface_name, tk_net_state_t* out_state,
   }
   *out_state = tk_net_state_t{};
 
-  // ---- Address and mask: the real state in the kernel ----
+  // Address and mask: the real state in the kernel
   if (const std::optional<std::string> address = QueryAddress(interface_name, SIOCGIFADDR);
       address.has_value()) {
     out_state->has_address = true;
@@ -710,10 +732,11 @@ tk_result_t tk_net_query(const char* interface_name, tk_net_state_t* out_state,
     CopyText(out_state->netmask, *netmask);
   }
 
-  // ---- Service-level information: gateway, DNS, configuration method ----
+  // Service-level information: gateway, DNS, configuration method
   SCDynamicStoreRef store = SharedDynamicStore();
   if (store == nullptr) {
-    // Failing to get the dynamic store does not count as a query failure -- the address half is already in hand, so return as usual.
+    // Failing to get the dynamic store does not count as a query failure; the address half is
+    // already in hand, so return as usual.
     return TK_OK;
   }
 
@@ -725,12 +748,14 @@ tk_result_t tk_net_query(const char* interface_name, tk_net_state_t* out_state,
       CopyText(out_state->router, router);
       out_state->has_default_route = true;
     }
-    // ConfigMethod / State are published only by temporary services; persistent services do not have these two keys, so here we infer the configuration method and service state from
+    // ConfigMethod / State are published only by temporary services; persistent services do not
+    // have these two keys, so here we infer the configuration method and service state from
     // "whether the DHCP lease dictionary exists", to keep the UI from showing blanks.
     //
-    // WARNING: The criterion must be **the dictionary itself**; do not read LeaseStartTime inside it -- that value is a
-    // **CFDate, not a CFString**, so StringField would always return an empty string, and every DHCP
-    // service would then be misjudged as MANUAL (this wrong badge really did appear in the UI).
+    // WARNING: The criterion must be **the dictionary itself**; do not read LeaseStartTime inside
+    // it: that value is a **CFDate, not a CFString**, so StringField would always return an empty
+    // string, and every DHCP service would then be misjudged as MANUAL (this wrong badge really did
+    // appear in the UI).
     const ScopedCFRef<CFDictionaryRef> dhcp = CopyServiceEntry(store, *service_id, "DHCP");
 
     std::string method = StringField(ipv4.Get(), CFSTR("ConfigMethod"));
@@ -745,8 +770,9 @@ tk_result_t tk_net_query(const char* interface_name, tk_net_state_t* out_state,
     }
     CopyText(out_state->service_state, service_state);
 
-    // DNS is always read back from **what is actually in effect in the system**, rather than restating the values we applied --
-    // in static mode whether DNS takes effect depends on whether IPMonitor accepts it, and only a readback is accurate.
+    // DNS is always read back from **what is actually in effect in the system**, rather than
+    // restating the values we applied; in static mode whether DNS takes effect depends on whether
+    // IPMonitor accepts it, and only a readback is accurate.
     const ScopedCFRef<CFDictionaryRef> dns = CopyServiceEntry(store, *service_id, "DNS");
     const std::vector<std::string> servers = StringArrayField(dns.Get(), CFSTR("ServerAddresses"));
     for (const std::string& server : servers) {

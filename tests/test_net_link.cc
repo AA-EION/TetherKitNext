@@ -1,9 +1,11 @@
 // Link-layer tests.
 //
 // Divided into two parts:
-//   * loopback backend -- runs in any environment, is the infrastructure of the bridge layer tests, and must itself be reliable;
-//   * feth + BPF -- needs root, and is **skipped rather than failed** in non-root environments.
-//     Enabled explicitly with TETHERKITNEXT_ROOT_TESTS=1 (to avoid accidentally running real NIC operations on CI).
+//   * loopback backend: runs in any environment, is the infrastructure of the bridge layer tests,
+//     and must itself be reliable;
+//   * feth + BPF: needs root, and is **skipped rather than failed** in non-root environments.
+//     Enabled explicitly with TETHERKITNEXT_ROOT_TESTS=1 (to avoid accidentally running real NIC
+//     operations on CI).
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -36,7 +38,8 @@ using namespace tetherkitnext::net;  // NOLINT(google-build-using-namespace)
 
 namespace {
 
-/// Builds a legal Ethernet frame: destination MAC, source MAC, EtherType, then a verifiable payload.
+/// Builds a legal Ethernet frame: destination MAC, source MAC, EtherType, then a verifiable
+/// payload.
 std::vector<std::byte> MakeEthernetFrame(std::uint32_t total_length, std::uint8_t tag) {
   std::vector<std::byte> frame(total_length);
   // Destination MAC: broadcast; source MAC: 02:00:00:00:00:tag (locally administered unicast).
@@ -55,8 +58,8 @@ std::vector<std::byte> MakeEthernetFrame(std::uint32_t total_length, std::uint8_
 
 /// Whether tests that need root are enabled.
 ///
-/// getenv is not safe under multi-threading, but here it is a one-time read at the start of a test case, with no
-/// concurrent setenv in the process, so the check is exempted.
+/// getenv is not safe under multi-threading, but here it is a one-time read at the start of a test
+/// case, with no concurrent setenv in the process, so the check is exempted.
 // NOLINTNEXTLINE(concurrency-mt-unsafe)
 bool RootTestsEnabled() {
   const char* flag = std::getenv("TETHERKITNEXT_ROOT_TESTS");
@@ -65,17 +68,20 @@ bool RootTestsEnabled() {
 
 /// Renders the error of a Result/Status into a string; returns an empty string on success.
 ///
-/// Writing `r ? "" : r.error().ToString()` directly inside REQUIRE_MESSAGE does not compile --
-/// doctest's MessageBuilder swallows the ternary expression whole into the stream and then tries to convert it to bool.
+/// Writing `r ? "" : r.error().ToString()` directly inside REQUIRE_MESSAGE does not compile;
+/// doctest's MessageBuilder swallows the ternary expression whole into the stream and then tries to
+/// convert it to bool.
 template <typename T>
 std::string Why(const T& result) {
   return result.has_value() ? std::string{} : result.error().ToString();
 }
 
-/// Prints the skip reason, making "skipped" visible in the test output rather than passing silently.
+/// Prints the skip reason, making "skipped" visible in the test output rather than passing
+/// silently.
 ///
 /// First assemble a std::string with std::format and then hand it to MESSAGE: doctest's
-/// MessageBuilder stringifies a `const char*` as a pointer, and streaming it in directly would print an address.
+/// MessageBuilder stringifies a `const char*` as a pointer, and streaming it in directly would
+/// print an address.
 void ReportSkip(std::string_view what) {
   const std::string message =
       std::format("skipping {}: needs root and TETHERKITNEXT_ROOT_TESTS=1 (current euid={})", what,
@@ -86,20 +92,23 @@ void ReportSkip(std::string_view what) {
 // ---------------------------------------------------------------------------
 // Small tools for the ARP round-trip loop
 //
-// What this loop is to prove is far stronger than "cannot read back the frames we wrote ourselves": BPF's write() really delivered the frame
-// into the **IP stack of the peer feth**, and did not merely write it into a black hole. The criterion is that the peer IP stack **actively
-// answers** -- if it did not understand this frame it would not reply with an ARP reply.
+// What this loop is to prove is far stronger than "cannot read back the frames we wrote ourselves":
+// BPF's write() really delivered the frame into the **IP stack of the peer feth**, and did not
+// merely write it into a black hole. The criterion is that the peer IP stack **actively answers**;
+// if it did not understand this frame it would not reply with an ARP reply.
 // ---------------------------------------------------------------------------
 
-/// Addresses used by the loop. 10.99.99/24 is chosen because it almost never conflicts with a real network.
+/// Addresses used by the loop. 10.99.99/24 is chosen because it almost never conflicts with a real
+/// network.
 constexpr const char* kArpSystemIp = "10.99.99.1";  ///< Configured on the system-side feth.
 constexpr const char* kArpProbeIp = "10.99.99.2";   ///< The asker we impersonate.
 
 /// Configures an IPv4 address on an interface.
 ///
-/// SIOCAIFADDR is used directly here rather than going through capi's `ipconfig` path: the test wants an address that
-/// takes effect immediately and disappears along with the feth when the process exits, needing no IPConfiguration
-/// lease management, and a test should not spawn subprocesses either.
+/// SIOCAIFADDR is used directly here rather than going through capi's `ipconfig` path: the test
+/// wants an address that takes effect immediately and disappears along with the feth when the
+/// process exits, needing no IPConfiguration lease management, and a test should not spawn
+/// subprocesses either.
 [[nodiscard]] std::string AssignIpv4(std::string_view interface_name, const char* address,
                                      const char* netmask) {
   const int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
@@ -198,8 +207,8 @@ std::vector<std::byte> MakeArpRequest(const MacAddress& sender_mac, const char* 
 TEST_SUITE("net.abi") {
 
 TEST_CASE("private ABI struct sizes and ioctl numbers match the measured values") {
-  // These are all static_asserts, and compiling means they hold; here they are confirmed once more at runtime,
-  // making the ABI assumptions **visible** in the test report.
+  // These are all static_asserts, and compiling means they hold; here they are confirmed once more
+  // at runtime, making the ABI assumptions **visible** in the test report.
   CHECK(sizeof(IfDrv) == 40);
   CHECK(sizeof(FethRequest) == 160);
   CHECK(offsetof(FethRequest, u) == 32);
@@ -225,8 +234,9 @@ TEST_CASE("the feth creation-time sysctl list is non-empty and documented") {
   CHECK(std::size(kRequiredFethSysctls) > 0);
   for (const RequiredFethSysctl& entry : kRequiredFethSysctls) {
     CHECK(entry.name != nullptr);
-    // why stores a message identifier; both languages must really have a translation (a missing translation would render as an empty string,
-    // so that after "Reason:" in the sysctl error there would be nothing at all).
+    // why stores a message identifier; both languages must really have a translation (a missing
+    // translation would render as an empty string, so that after "Reason:" in the sysctl error
+    // there would be nothing at all).
     for (const auto language : {tetherkitnext::Language::kChinese, tetherkitnext::Language::kEnglish}) {
       const std::string_view why = tetherkitnext::TextIn(language, entry.why);
       // The explanation must be plain language, not just a single word.
@@ -393,7 +403,7 @@ TEST_CASE("query the feth MTU limit (read-only sysctl, no root)") {
 TEST_CASE("check the feth creation-time sysctls (read-only, no root)") {
   const auto status = VerifyFethSysctls();
   if (!status) {
-    // Not a test failure -- this machine's sysctl has been modified. Report it so that people know.
+    // Not a test failure: the host's sysctl has been modified. Report it so that people know.
     MESSAGE(std::format("this Mac's feth sysctls do not meet the requirements: {}",
                         status.error().ToString()));
   }
@@ -445,7 +455,8 @@ TEST_CASE("full lifecycle: create, pair, set MTU/MAC, up, destroy") {
   CHECK(pair->SystemSide().QueryMtu().value_or(0) == 1500);
   CHECK(pair->DriverSide().QueryMtu().value_or(0) == 1500);
 
-  // The system-side MAC is the one we set, and the driver side keeps the kernel-assigned one (the two must differ).
+  // The system-side MAC is the one we set, and the driver side keeps the kernel-assigned one (the
+  // two must differ).
   const auto system_mac = pair->SystemSide().QueryMacAddress();
   REQUIRE(system_mac.has_value());
   CHECK(*system_mac == device_mac);
@@ -453,7 +464,7 @@ TEST_CASE("full lifecycle: create, pair, set MTU/MAC, up, destroy") {
   REQUIRE(driver_mac.has_value());
   CHECK(*driver_mac != device_mac);
 
-  // Both sides are UP -- bpfwrite strictly requires the driver side to be UP.
+  // Both sides are UP: bpfwrite strictly requires the driver side to be UP.
   CHECK(pair->SystemSide().IsUp().value_or(false));
   CHECK(pair->DriverSide().IsUp().value_or(false));
 }
@@ -475,15 +486,16 @@ TEST_CASE("full BPF open/configure flow, checking direction semantics and loop s
                       (*link)->DevicePath(), (*link)->KernelBufferBytes(),
                       (*link)->SupportsBatchWrite() ? "available" : "unavailable"));
 
-  // The buffer actually in effect in the kernel should not be 0, and should not exceed the 32 MiB upper limit.
+  // The buffer actually in effect in the kernel should not be 0, and should not exceed the 32 MiB
+  // upper limit.
   CHECK((*link)->KernelBufferBytes() > 0);
   CHECK((*link)->KernelBufferBytes() <= 32U * 1024 * 1024);
 
   const auto stats = (*link)->QueryKernelStats();
   REQUIRE(stats.has_value());
 
-  // Write one frame in -- it should enter the system side's input and **should not** be read back by ourselves
-  // (BIOCSSEESENT=0 filters out the output direction).
+  // Write one frame in: it should enter the system side's input and **should not** be read back by
+  // ourselves (BIOCSSEESENT=0 filters out the output direction).
   const auto frame = MakeEthernetFrame(200, 0x5A);
   const std::array<FrameView, 1> batch{FrameView{.data = frame.data(), .length = 200}};
   const auto written = (*link)->WriteFrames(batch);
@@ -494,7 +506,8 @@ TEST_CASE("full BPF open/configure flow, checking direction semantics and loop s
   const auto batch_read = (*link)->ReadFrames();
   REQUIRE(batch_read.has_value());
   for (const FrameView& view : batch_read->frames) {
-    // The source MAC byte 12 of the frame we wrote is 0x5A; reading it means loopback suppression has failed.
+    // The source MAC byte 12 of the frame we wrote is 0x5A; reading it means loopback suppression
+    // has failed.
     const bool is_our_frame = view.length == 200 && view.data[11] == std::byte{0x5A};
     CHECK_FALSE(is_our_frame);
   }
@@ -517,7 +530,7 @@ TEST_CASE("ARP round trip: frames written via BPF really reach the peer feth's I
   const auto system_mac = pair->SystemSide().QueryMacAddress();
   REQUIRE_MESSAGE(system_mac.has_value(), Why(system_mac));
 
-  // BPF attaches to the driver side -- this side plays the "device".
+  // BPF attaches to the driver side: this side plays the "device".
   auto link = BpfLink::Open(pair->DriverSide().Name(), BpfConfig{});
   REQUIRE_MESSAGE(link.has_value(), Why(link));
 
@@ -530,8 +543,9 @@ TEST_CASE("ARP round trip: frames written via BPF really reach the peer feth's I
   REQUIRE_MESSAGE(written.has_value(), Why(written));
   REQUIRE(written->frames_written == 1);
 
-  // Read several rounds before judging failure: ReadFrames waits only one read timeout per round, and although the IP stack's reply is fast,
-  // there is no guarantee that it falls in the first round.
+  // Read several rounds before judging failure: ReadFrames waits only one read timeout per round,
+  // and although the IP stack's reply is fast, there is no guarantee that it falls in the first
+  // round.
   bool saw_reply = false;
   MacAddress reply_mac{};
   for (int attempt = 0; attempt < 20 && !saw_reply; ++attempt) {
@@ -548,12 +562,14 @@ TEST_CASE("ARP round trip: frames written via BPF really reach the peer feth's I
     }
   }
 
-  // This one assertion is the core premise of the whole scheme: the peer IP stack **received and processed** the frame we wrote in.
+  // This one assertion is the core premise of the whole scheme: the peer IP stack **received and
+  // processed** the frame we wrote in.
   CHECK_MESSAGE(
       saw_reply,
       "no ARP reply from the system-side feth: the BPF write did not reach the peer IP stack");
   if (saw_reply) {
-    // The responder must be exactly the system-side feth, and not a frame from some other interface leaking in.
+    // The responder must be exactly the system-side feth, and not a frame from some other interface
+    // leaking in.
     CHECK(reply_mac == *system_mac);
     MESSAGE(std::format("{} claims {}, MAC {}", pair->SystemSide().Name(), kArpSystemIp,
                         FormatMac(reply_mac).data()));

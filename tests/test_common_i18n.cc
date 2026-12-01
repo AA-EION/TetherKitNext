@@ -1,14 +1,16 @@
 // Consistency check of the message table.
 //
-// * The sole reason this suite exists *
+// The sole reason this suite exists:
 //
-//   The format strings of Tr() come from a runtime table lookup, and the compiler **can no longer** check whether the placeholders match the arguments --
-//   this is the price paid for replacing std::format with vformat. When placeholders do not match, vformat throws
-//   std::format_error (we swallow it in FormatMessage, degrading to the unsubstituted original text),
-//   so the error quietly turns into "one oddly shaped line in the log", which may go unnoticed for months.
+//   The format strings of Tr() come from a runtime table lookup, and the compiler **can no longer**
+//   check whether the placeholders match the arguments this is the price paid for replacing
+//   std::format with vformat. When placeholders do not match, vformat throws std::format_error (we
+//   swallow it in FormatMessage, degrading to the unsubstituted original text), so the error
+//   quietly turns into "one oddly shaped line in the log", which may go unnoticed for months.
 //
-//   So that safeguard must be made up here: compare, entry by entry, the argument indices and types referenced by the two languages.
-//   Every message added to messages.def is automatically covered by this suite, with no manual registration.
+//   So that safeguard must be made up here: compare, entry by entry, the argument indices and types
+//   referenced by the two languages. Every message added to messages.def is automatically covered
+//   by this suite, with no manual registration.
 #include <cctype>
 #include <cstddef>
 #include <format>
@@ -32,17 +34,20 @@ constexpr std::size_t kMessageCount = static_cast<std::size_t>(Msg::kMessageCoun
 struct ParsedFormat {
   /// Index -> the set of "presentation type" characters used by that index.
   ///
-  /// The presentation type is the last letter of the format spec (`x` / `f` / `d`...), and it determines what type
-  /// the argument must be. Width, alignment and fill are deliberately **not compared**: after a translation changes language, adjusting column width
-  /// is entirely legitimate and does not affect type safety.
+  /// The presentation type is the last letter of the format spec (`x` / `f` / `d`...), and it
+  /// determines what type the argument must be. Width, alignment and fill are **not compared**:
+  /// after a translation changes language, adjusting column width is entirely legitimate and does
+  /// not affect type safety.
   std::map<std::size_t, std::string> types;
-  /// Whether automatic numbering and manual numbering are mixed in the same string (std::format throws directly).
+  /// Whether automatic numbering and manual numbering are mixed in the same string (std::format
+  /// throws directly).
   bool mixed_indexing = false;
   /// Whether there is an unclosed `{`.
   bool malformed = false;
 };
 
-/// Extracts the presentation type character from a format spec. Returns an empty string when there is no spec or the spec ends with a non-letter.
+/// Extracts the presentation type character from a format spec. Returns an empty string when there
+/// is no spec or the spec ends with a non-letter.
 [[nodiscard]] std::string PresentationType(std::string_view spec) {
   if (spec.empty()) {
     return {};
@@ -54,7 +59,8 @@ struct ParsedFormat {
 /// Parses a std::format format string and collects the replacement fields.
 ///
 /// Implements only the syntax subset our messages actually use: `{}`, `{n}`, `{:spec}`, `{n:spec}`,
-/// plus the `{{` / `}}` escapes. Nested dynamic widths (`{:{}}`) do not exist in this table, and their appearance is treated as malformed.
+/// plus the `{{` / `}}` escapes. Nested dynamic widths (`{:{}}`) do not exist in this table, and
+/// their appearance is treated as malformed.
 [[nodiscard]] ParsedFormat ParseFormat(std::string_view text) {
   ParsedFormat parsed;
   std::size_t auto_index = 0;
@@ -116,8 +122,9 @@ struct ParsedFormat {
   return parsed;
 }
 
-/// A readable label for error reports. The message table does not store identifier names (the X-macro expands only the text), so it uses
-/// the ordinal + the beginning of the English text, enough to locate which line of messages.def.
+/// A readable label for error reports. The message table does not store identifier names (the
+/// X-macro expands only the text), so it uses the ordinal + the beginning of the English text,
+/// enough to locate which line of messages.def.
 [[nodiscard]] std::string Label(std::size_t index) {
   const std::string_view english = tetherkitnext::TextIn(Language::kEnglish, static_cast<Msg>(index));
   return std::format("message #{} (\"{}\")", index, english.substr(0, 48));
@@ -182,21 +189,24 @@ TEST_CASE("placeholder indices and types match in both languages") {
     CAPTURE(Label(i));
     CHECK_FALSE(chinese.malformed);
     CHECK_FALSE(english.malformed);
-    // Mixing `{}` and `{0}` in one string makes std::format throw directly, and the compile time cannot stop it.
+    // Mixing `{}` and `{0}` in one string makes std::format throw directly, and the compile time
+    // cannot stop it.
     CHECK_FALSE(chinese.mixed_indexing);
     CHECK_FALSE(english.mixed_indexing);
 
-    // The number and indices of arguments must match exactly: one fewer renders an incomplete sentence, one more throws directly.
+    // The number and indices of arguments must match exactly: one fewer renders an incomplete
+    // sentence, one more throws directly.
     CHECK(chinese.types.size() == english.types.size());
     for (const auto& [index, type] : chinese.types) {
       const auto found = english.types.find(index);
       REQUIRE(found != english.types.end());
-      // Different type characters mean the two sides expect different argument types, so one side is bound to throw.
+      // Different type characters mean the two sides expect different argument types, so one side
+      // is bound to throw.
       CHECK(found->second == type);
     }
 
-    // Indices must be consecutive 0..n-1: leaving a gap std::format can still render, but that means some
-    // argument is ignored by both languages at once, which is almost always a mistake.
+    // Indices must be consecutive 0..n-1: leaving a gap std::format can still render, but that
+    // means some argument is ignored by both languages at once, which is almost always a mistake.
     std::size_t expected = 0;
     for (const auto& [index, type] : chinese.types) {
       CHECK(index == expected);
@@ -250,8 +260,9 @@ TEST_CASE("language tags") {
 TEST_CASE("the error context separator follows the language") {
   const Language original = tetherkitnext::GetLanguage();
 
-  // Context() returns a view, so the Error must first be put into a named variable before taking it,
-  // otherwise the temporary is destroyed at the end of the statement and the view dangles on the spot.
+  // Context() returns a view, so the Error must first be put into a named variable before taking
+  // it, otherwise the temporary is destroyed at the end of the statement and the view dangles on
+  // the spot.
   tetherkitnext::SetLanguage(Language::kChinese);
   const tetherkitnext::Error chinese = tetherkitnext::Error::Generic("inner").WithContext("outer");
   CHECK(chinese.Context().starts_with("outer："));  // zh uses the full-width colon U+FF1A

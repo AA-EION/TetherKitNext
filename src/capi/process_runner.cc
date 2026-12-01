@@ -36,10 +36,10 @@ std::string ReadAll(int fd) {
 
 Result<ProcessResult> Spawn(std::string_view executable,
                             const std::vector<std::string>& arguments) {
-  // ---- Assemble argv ----
+  // Assemble argv
   //
-  // posix_spawn wants char* const[], while we only have const strings. These pointers are not modified before
-  // posix_spawn returns, so passing them this way is legal per POSIX.
+  // posix_spawn wants char* const[], while we only have const strings. These pointers are not
+  // modified before posix_spawn returns, so passing them this way is legal per POSIX.
   const std::string executable_path{executable};
   std::vector<char*> argv;
   argv.reserve(arguments.size() + 2);
@@ -49,7 +49,7 @@ Result<ProcessResult> Spawn(std::string_view executable,
   }
   argv.push_back(nullptr);
 
-  // ---- Create pipes to collect output ----
+  // Create pipes to collect output
   std::array<int, 2> pipe_fds{-1, -1};
   if (::pipe(pipe_fds.data()) != 0) {
     return std::unexpected(Error::FromErrno(0, Tr(Msg::kCapiPipeFailed)));
@@ -69,20 +69,18 @@ Result<ProcessResult> Spawn(std::string_view executable,
   ::posix_spawn_file_actions_adddup2(&actions, pipe_fds[1], STDERR_FILENO);
   ::posix_spawn_file_actions_addclose(&actions, pipe_fds[1]);
 
-  // Run system tools with a fixed, minimal environment instead of inheriting
-  // ours. This code runs as root; an inherited environment (DYLD_*, locale
-  // overrides, TMPDIR, ...) is attacker-influenced input for no benefit —
-  // ipconfig/route need nothing from it. LANG=C also keeps their error output
-  // stable for the messages we surface.
+  // Run system tools with a fixed, minimal environment instead of inheriting ours. This code runs
+  // as root; an inherited environment (DYLD_*, locale overrides, TMPDIR, ...) is
+  // attacker-influenced input for no benefit; ipconfig/route need nothing from it. LANG=C also
+  // keeps their error output stable for the messages we surface.
   static char kPathVar[] = "PATH=/usr/bin:/bin:/usr/sbin:/sbin";
   static char kLangVar[] = "LANG=C";
   std::array<char*, 3> clean_environment{kPathVar, kLangVar, nullptr};
 
-  // POSIX_SPAWN_CLOEXEC_DEFAULT (Darwin): the child inherits only the
-  // descriptors the file actions above set up (stdin/stdout/stderr). Without
-  // it every descriptor this root process holds that lacks FD_CLOEXEC -- the
-  // BPF device, feth control sockets, libusb's pipes, the XPC listener's
-  // descriptors -- would leak into ipconfig / route.
+  // POSIX_SPAWN_CLOEXEC_DEFAULT (Darwin): the child inherits only the descriptors the file actions
+  // above set up (stdin/stdout/stderr). Without it every descriptor this root process holds that
+  // lacks FD_CLOEXEC; the BPF device, feth control sockets, libusb's pipes, the XPC listener's
+  // descriptors; would leak into ipconfig / route.
   ::posix_spawnattr_t attributes{};
   if (const int rc = ::posix_spawnattr_init(&attributes); rc != 0) {
     ::posix_spawn_file_actions_destroy(&actions);
@@ -98,8 +96,9 @@ Result<ProcessResult> Spawn(std::string_view executable,
                                      argv.data(), clean_environment.data());
   ::posix_spawnattr_destroy(&attributes);
   ::posix_spawn_file_actions_destroy(&actions);
-  // The parent process must close the write end immediately, otherwise ReadAll will never see EOF -- it is itself still holding a
-  // write end, so the pipe never closes. This is the classic pipe deadlock.
+  // The parent process must close the write end immediately, otherwise ReadAll will never see EOF;
+  // it is itself still holding a write end, so the pipe never closes. This is the classic pipe
+  // deadlock.
   ::close(pipe_fds[1]);
 
   if (spawn_rc != 0) {
@@ -108,8 +107,8 @@ Result<ProcessResult> Spawn(std::string_view executable,
         Error::FromErrno(spawn_rc, Tr(Msg::kCapiExecFailed, executable_path)));
   }
 
-  // Must **drain the pipe first and then waitpid**: the other way around, the child fills the pipe buffer (64 KiB)
-  // and blocks on write, while we block on waitpid, and neither side moves.
+  // Must **drain the pipe first and then waitpid**: the other way around, the child fills the pipe
+  // buffer (64 KiB) and blocks on write, while we block on waitpid, and neither side moves.
   ProcessResult result;
   result.output = ReadAll(pipe_fds[0]);
   ::close(pipe_fds[0]);
@@ -125,7 +124,8 @@ Result<ProcessResult> Spawn(std::string_view executable,
   if (WIFEXITED(status)) {
     result.exit_code = WEXITSTATUS(status);
   } else if (WIFSIGNALED(status)) {
-    // Killed by a signal: expressed as 128+signo, consistent with shell convention, making it easy to investigate against the logs.
+    // Killed by a signal: expressed as 128+signo, consistent with shell convention, making it easy
+    // to investigate against the logs.
     result.exit_code = 128 + WTERMSIG(status);
   } else {
     result.exit_code = -1;

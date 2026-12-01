@@ -1,9 +1,10 @@
-# tests -- unit tests
+# tests: unit tests
 #
 # All tests are linked into a single executable, tetherkitnext_tests, because:
 #  * doctest registration is global, so a single binary has the lowest startup overhead;
 #  * running by module is possible just by filtering with doctest's --test-suite;
-#  * on the CTest side, multiple cases are registered per test-suite, so failures are still located precisely.
+#  * on the CTest side, multiple cases are registered per test-suite, so failures are still located
+#    precisely.
 
 add_executable(
   tetherkitnext_tests
@@ -23,34 +24,32 @@ add_executable(
   test_core_peer_address.cc
   test_capi.cc)
 
-# tk_rndis / tk_net both link tk_common PUBLICly, so there is no need to list it again (otherwise the linker reports
-# "ignoring duplicate libraries").
-# tk_core links tk_common/tk_rndis/tk_net/tk_usb PUBLICly, so listing it alone is enough.
-# tk_capi links tk_version and tk_core PUBLICly, so neither of those needs to be listed again.
+# tk_rndis / tk_net both link tk_common PUBLICly, so there is no need to list it again (otherwise
+# the linker reports "ignoring duplicate libraries"). tk_core links tk_common/tk_rndis/tk_net/tk_usb
+# PUBLICly, so listing it alone is enough. tk_capi links tk_version and tk_core PUBLICly, so neither
+# of those needs to be listed again.
 target_link_libraries(tetherkitnext_tests PRIVATE tetherkitnext_base doctest tk_capi)
-# src/capi directory: capi_support.h is an internal implementation header and is not installed externally, but tests must be able to cover it directly.
+# capi_support.h in src/capi is an internal header and is not installed, but tests cover it
+# directly.
 target_include_directories(tetherkitnext_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
                                                    "${PROJECT_SOURCE_DIR}/src/capi")
 
 # ------------------------------------------------------------------------------
 # CTest registration
 #
-# WARNING: We once hit a pitfall here where "the whole test suite silently stopped working yet everything was green"; pay attention to two points:
+# Two rules keep the suite from passing while running nothing (AGENTS.md pitfalls 9 and 10):
 #
-#  1. **The filter argument must not be quoted.** When written as `--test-suite="${_suite}"`, CMake passes
-#     the quotes through as part of the argument (measured: ctest -V showed it passing
-#     `"--test-suite="rndis.state_machine""`), and doctest matches no test case at all --
-#     so "0 test cases ran", and doctest returns exit code 0 for zero matches, and ctest reports
-#     "Passed". The real failure is completely swallowed.
+#  1. Do not quote the filter argument. With `--test-suite="${_suite}"` CMake passes the quotes
+#     through as part of the argument, so doctest matches no test case, runs zero tests, and still
+#     exits with code 0, which ctest reports as "Passed".
 #
-#  2. So add one more safeguard: set **FAIL_REGULAR_EXPRESSION** on every case, failing as soon as
-#     "assertions: 0" appears in the output. Whoever mistypes a suite name in the future will turn it red immediately.
-#     Here you **must** use FAIL_ rather than PASS_REGULAR_EXPRESSION -- the latter
-#     **replaces** the exit-code judgment (documented CMake behavior); once set, real assertion failures are
-#     ignored instead, which digs the just-fixed pit right back. FAIL_ is layered on top of the exit code.
+#  2. Set FAIL_REGULAR_EXPRESSION on every case so that "assertions: 0" in the output fails it; a
+#     mistyped suite name turns red immediately. Never use PASS_REGULAR_EXPRESSION: it replaces the
+#     exit-code judgment (documented CMake behavior), so real assertion failures would be ignored.
+#     FAIL_ is layered on top of the exit code.
 #
-# In addition, a separate `all` case runs the whole binary as the **authoritative result** -- even if some suite
-# was forgotten in the list below, it will still expose the failure.
+# A separate `all` case runs the whole binary as the authoritative result, so a suite missing from
+# the list below still exposes its failures.
 # ------------------------------------------------------------------------------
 add_test(NAME all COMMAND tetherkitnext_tests)
 
