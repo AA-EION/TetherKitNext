@@ -76,6 +76,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        // CI: render every screen to PNG and exit (UISnapshotRenderer). The model
+        // is never started, so no daemon, USB or network access happens.
+        if let directory = UISnapshotRenderer.outputDirectory {
+            Task { await UISnapshotRenderer.run(to: directory) }
+            return
+        }
+        #endif
         model.start()
         let windowController = MainWindowController.install(model: model)
         if launchedAsLoginItem {

@@ -1133,3 +1133,68 @@ final class AppModel {
         }
     }
 }
+
+#if DEBUG
+// MARK: - UI snapshots (debug builds only)
+
+/// The state one UI snapshot shows (UISnapshotRenderer). Lives in this file so
+/// it can set the model's private(set) state directly; nothing here touches the
+/// daemon, USB or the network, and `start()` is never called.
+struct UISnapshotState {
+    var helper: HelperAvailability = .available(version: "1.3.0")
+    var needsApproval = false
+    var style: InterfaceStyle? = .simple
+    var announcementPending = false
+    var devices: [DeviceDescriptor] = []
+    var selectedDeviceID: String?
+    var status: SessionStatus = .idle
+    var network: NetworkState = .empty
+    /// Down / up in bits per second; also fills the 60-second chart.
+    var rates: (down: Double, up: Double)?
+    var failureMessage: String?
+    var autoConnectEnabled = false
+    var autoConnectWaiting = false
+    var updateVersion: String?
+    var logs: [LogEntry] = []
+    var connectedFor: TimeInterval = 0
+    var environment: EnvironmentReport?
+}
+
+extension AppModel {
+    func applySnapshotState(_ state: UISnapshotState) {
+        helperAvailability = state.helper
+        helperNeedsApproval = state.needsApproval
+        interfaceStyle = state.style
+        interfaceStyleAnnouncementPending = state.announcementPending
+        devices = state.devices
+        selectedDeviceID = state.selectedDeviceID
+        status = state.status
+        networkState = state.network
+        lastFailure = state.failureMessage.map(SessionFailure.init(message:))
+        autoConnectEnabled = state.autoConnectEnabled
+        autoConnectWaiting = state.autoConnectWaiting
+        availableUpdate = state.updateVersion.map {
+            UpdateChecker.Release(version: $0,
+                                  pageURL: URL(string: "https://github.com/AA-EION/TetherKitNext/releases")!)
+        }
+        logs = state.logs
+        environment = state.environment
+        sessionStartedAt = state.status.runState == .running
+            ? Date().addingTimeInterval(-state.connectedFor) : nil
+        if let rates = state.rates {
+            let now = Date()
+            throughputHistory = (0..<Self.historyCapacity).map { index in
+                let phase = Double(index) / 9
+                let wobble = 0.75 + 0.25 * sin(phase) * cos(phase / 3)
+                return ThroughputSample(
+                    timestamp: now.addingTimeInterval(Double(index - Self.historyCapacity) * 0.5),
+                    receiveBitsPerSecond: rates.down * wobble,
+                    transmitBitsPerSecond: rates.up * (1.6 - wobble),
+                    receivePacketsPerSecond: rates.down * wobble / 12_000,
+                    transmitPacketsPerSecond: rates.up * (1.6 - wobble) / 12_000)
+            }
+            throughput = throughputHistory.last ?? .zero
+        }
+    }
+}
+#endif

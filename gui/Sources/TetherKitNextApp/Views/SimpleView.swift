@@ -295,7 +295,7 @@ private struct PulsingRing: View {
 
 /// The gear's sheet: only what a simple-view user needs, plus a way to
 /// everything else.
-private struct SimpleSettingsSheet: View {
+struct SimpleSettingsSheet: View {
     @Bindable var model: AppModel
     let requestHelperUpdate: () -> Void
     @Environment(\.dismiss) private var dismiss
