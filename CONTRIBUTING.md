@@ -58,6 +58,11 @@ section 8.
   path (AGENTS.md section 4).
 * **Documented.** Update README, docs/ or AGENTS.md when behavior changes. A
   new non-obvious trap goes into AGENTS.md section 7 as a pitfall.
+* **Clean comments and docs.** Comments explain why, not what or when: no change
+  history, issue numbers as explanations, banners or "this machine". Docs describe
+  the present and keep each fact in one place. Never commit secrets, personal paths
+  or generated files. The full rules are in AGENTS.md section 11; check
+  comment-only cleanups with `scripts/check-comment-only.py`.
 * **Commit messages** follow Conventional Commits (`feat(gui): …`,
   `fix(core): …`, `ci: …`, `docs: …`).
 

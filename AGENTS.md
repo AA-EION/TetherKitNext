@@ -5,6 +5,8 @@
 >
 > **Shared-runner policy is mandatory**: before pushing anything, read [Section 10](#10-ci--shared-macos-runner-policy-mandatory-always). Every push can start macOS jobs on runners that other projects share.
 >
+> **Writing and hygiene rules are mandatory**: comments, docs, secrets and leftover files follow [Section 11](#11-comments-documentation-and-repository-hygiene-mandatory-always).
+>
 > **Naming**: Starting in 1.0, this project was renamed **TetherKitNext** (maintained by Issen Software Group, forked from `XiaoMiku01/TetherKit`). Identifiers in the historical entries prior to row 42 of Section 5 were batch-renamed alongside the codebase and describe behavior at the time they were written (originally named `TetherKit` / `tetherkit-cli` / `com.tetherkit.*`).
 
 ---
@@ -132,7 +134,7 @@ TetherKitNext/
 │   ├── Tests/                  TetherKitNextIPCTests, TetherKitNextUIModelTests (XCTest)
 │   ├── Resources/              App-Info.plist, LaunchDaemon plist, AppIcon, third-party license texts (Sparkle)
 │   └── Scripts/                Build and helper uninstall scripts
-├── scripts/               libusb build, release build, CI certificate import, DMG packaging (dmg/ assets), Sparkle appcast + signature check
+├── scripts/               libusb build, release build, CI certificate import, DMG packaging (dmg/ assets), Sparkle appcast + signature check, comment-only change check
 ├── .github/               CI + release workflows (SHA-pinned actions), Dependabot, release notes template, PR template, issue forms
 ├── tests/                 doctest unit test suite
 ├── benchmarks/            Lightweight benchmark harness and microbenchmarks
@@ -399,6 +401,7 @@ RNDIS negotiation complete: version 1.0, MTU 1500, device aggregation limit 1580
 48. **Sparkle self-update invariants.** (a) `CFBundleVersion` is the Release workflow's run number and Sparkle compares it, so releases must only come from `release.yml` (another workflow's run numbers are unrelated and could go backwards). (b) The public key (`SPARKLE_ED_PUBLIC_KEY` variable) and private key (`SPARKLE_ED_PRIVATE_KEY` secret) must be a pair; the release job proves it with `scripts/verify-sparkle-signature.swift` before publishing. Never skip that step. (c) Copy `Sparkle.framework` with `ditto` and re-sign it inside-out before the app (Downloader.xpc keeps its entitlements). (d) Keep `SUAllowsAutomaticUpdates` off: updates are always user-confirmed. (e) Replacing the app does not restart the daemon; `restartHelperAfterUpdateIfNeeded()` does, only with no session running.
 49. **Layouts and auto-connect.** (a) `InterfaceStylePreference.migrateIfNeeded` must run first in `AppModel.start()`: "existing install" is measured as "the preferences domain was non-empty before this launch wrote anything", and the decision is stored once (`interfaceStyleDecided`), so a new user who quit mid-setup is not later treated as existing. (b) The layout chooser comes **after** the setup assistant (the daemon must work first). (c) Auto-connect never starts a session while the Mac has Wi-Fi/Ethernet (NWPathMonitor; our `feth*` excluded; unknown = online), fires once per plug-in, treats a running/stopped session as "handled", and needs a stable 10 s offline period before failover. All of it is in `AutoConnectPolicy` (unit-tested); keep the rules there, not in views. (d) The simple window is fixed-size (`SimpleView.windowSize`); `MainWindowController.applyLayout` remembers the detailed frame across launches.
 50. **Never waste shared macOS runners** (section 10). One push used to start ~35 macOS jobs (push + pull_request duplicates, a matrix per workflow, about ten pushes in a day), and a single snapshot job then queued for over half an hour. Keep PRs draft while iterating, batch pushes, test locally, don't re-run macOS jobs for cosmetic changes, and justify any new macOS job.
+51. **Comments state the current why; docs describe the present; nothing secret, personal or generated is committed** (section 11). A comment or doc cleanup is proven comment-only with `scripts/check-comment-only.py` before it is pushed.
 
 ---
 
@@ -519,9 +522,50 @@ GitHub-hosted macOS runners are shared and scarce. GitHub's documented limit is 
 
 1. **Open PRs as draft and iterate there.** Mark ready for review only when the work is complete; that triggers the full set once.
 2. **Batch pushes.** Commit freely, push related commits together. Don't push to "see if it compiles" what you can compile or test locally; on a Mac, run `ctest` and `swift test` first.
-3. **Run local checks first**: clang-format on changed lines (pitfall 45), unit tests, script syntax, and `actionlint` for workflow edits.
+3. **Run local checks first**: clang-format on changed lines (pitfall 45), unit tests, script syntax, `actionlint` for workflow edits, and `scripts/check-comment-only.py` for comment-only changes.
 4. **Docs-only or workflow-only commits that need no run**: add `[skip ci]` to the commit message (works for `push` and `pull_request`; it must be the PR's HEAD commit).
 5. **Never re-run macOS jobs for cosmetic checks**, never "Re-run all jobs" for one failure (re-run the failed job only), and never re-trigger a run to "refresh" results. Don't push while a needed macOS run is still queued: it cancels that run and puts a new one at the back of the queue.
 6. **UI screenshots on purpose**: request them once per batch of UI changes (label or manual run), never per push.
 7. **No new macOS jobs, matrix entries, schedules or longer timeouts without a written reason** in the PR. Move anything that doesn't need macOS to Linux.
 8. **Report queue time honestly.** If a macOS job is queued, say so and wait (or work on something else); don't retrigger it.
+
+---
+
+## 11. Comments, Documentation and Repository Hygiene (**Mandatory, Always**)
+
+Much of this codebase was written or translated with AI agents. A repository-wide audit (December 2026) found ~60 stale or history-narrating comments, 14 "this machine" translation slips, 1,409 over-long comment lines, contradictory docs, and an unreferenced screenshot. These rules keep that from coming back. They apply to people and agents alike.
+
+### 11.1 Code comments
+
+1. **Explain why, not what or when.** A comment states a constraint, an invariant or a reason the code cannot show (a Darwin quirk, an ABI fact, a threading or security rule). Don't restate the next line.
+2. **No change narration.** No "used to", "previously", "the old implementation", "now that", "we fixed", "back then", "regression for the bug where", dates of changes, or references to sessions, agents or reviews. State the current rule and its reason. History belongs in commit messages and PR descriptions.
+3. **No issue or PR numbers as the explanation.** Write the reason ("fixed width so the menu bar item does not jitter"), not "upstream issue #1". External references that document a platform quirk are fine (e.g. libusb issue #1288).
+4. **Say what is true everywhere.** Never "this machine", "on my Mac" or a single measurement stated as a universal fact. Cite the measured value with its source ("2048 on macOS 26, see section 2.4") or say "this Mac" / "the host" when that is what is meant.
+5. **Plain style.** No "★ … ★" or `* Title *` banners (use a plain first line or `// MARK: -`), no "deliberately"/"on purpose" filler (pitfall 16), at most one or two **bold** words per comment, no `--` as a dash in prose (use a comma, colon, semicolon or parentheses).
+6. **Line length.** C/C++ comments ≤ 100 columns (`.clang-format`); Swift comments ≤ 120; shell/YAML/Python comments ≤ 100. Wrap when you touch a comment.
+7. **One home per explanation.** When the same quirk matters in several files, explain it fully once (or in a pitfall here) and point to it elsewhere ("see AGENTS.md pitfall 12").
+8. **No commented-out code and no finished TODOs.** Delete them; git keeps history.
+9. **Comment-only changes must be proven comment-only.** After any comment or wording cleanup, run `scripts/check-comment-only.py` (against `HEAD` for uncommitted work, or `origin/main` for a branch). It strips comments from both versions and fails on any other difference. Then run clang-format on the changed C/C++ lines (pitfall 45).
+
+### 11.2 Documentation
+
+1. **Docs describe the present.** No dated "Current Status (date)" headings, no "this change", no "(new)", no struck-through rows. Dated content is only for audits and reviews (e.g. SECURITY-AUDIT addenda, MACOS-27 review date).
+2. **One source of truth.** Facts live in one place and other docs link to it: coding conventions (section 4), pitfalls (section 7), open verification items (section 6.3), CI policy (section 10). Don't copy them into other files.
+3. **Verify against the code before writing.** Job names, file paths, versions, counts, minimums (CMake 3.24, macOS 14 to run / 15 + Xcode 26 to build), language lists (GUI: six; C++ library and CLI: English and Chinese) must match the code. When you change behaviour, update every doc that describes it in the same change.
+4. **Remove, don't annotate.** When a feature or file is removed, delete its docs (or move still-true facts to a reference note) instead of adding "removed" remarks. Spike and history documents are trimmed to what is still true.
+5. **No instructions that destroy content** (e.g. "regenerate by redirecting into this hand-written file").
+6. **Links must resolve.** Check relative links and anchors after renaming or deleting a doc, including citations in code comments.
+
+### 11.3 Secrets, personal data and environment values
+
+1. **Never commit secrets**: keys, tokens, certificates (.p12, .p8, .pem, .cer, .key, .mobileprovision), Sparkle private keys, passwords, `.env` files. `.gitignore` blocks the usual files; don't override it. Workflows read secrets only from `secrets.*`, never echo them, never put them on a command line, never enable `set -x` near them; pass keys through stdin or a `RUNNER_TEMP` file that is deleted afterwards.
+2. **No personal or machine-specific values in tracked files**: no `/Users/<name>`, `/home/<name>`, `/private/var/folders`, agent scratch paths (`/tmp/claude`, scratchpads), real names in signing identities, personal emails or hostnames. Use placeholders (`Developer ID Application: <Name> (<TEAMID>)`). The public donation address is a maintainer decision, not something agents add or spread.
+3. **If a secret is ever committed**: stop, tell the maintainer, rotate the secret, and only then discuss rewriting history. Removing it from the tip is not enough.
+4. **Scan before large pushes** of new files: a secret scanner (e.g. `detect-secrets scan --all-files`) or at least a grep for key prefixes and personal paths, over the tree and the branch's history.
+
+### 11.4 Leftover files
+
+1. **Nothing generated or temporary is committed**: build output, logs, screenshots, reports, plans, `.orig`/`.rej`/`.bak` files, agent notes or summaries. Agent scratch work stays outside the repository.
+2. **Every committed asset is referenced** (by the README, a doc, a script or the build). Delete unreferenced images and scripts.
+3. **Reports to the user go in the chat or PR, not in new Markdown files**, unless the maintainer asks for a document.
+
