@@ -46,7 +46,9 @@ mkdir -p "${WORK}" "${PREFIX}/lib" "${PREFIX}/include"
 
 log "Downloading libusb ${LIBUSB_VERSION}"
 tarball="${WORK}/libusb.tar.bz2"
-curl -fsSL --retry 4 -o "${tarball}" "${LIBUSB_URL}"
+# --retry alone skips non-standard statuses (GitHub's download CDN has
+# answered 618); retrying everything is safe because the hash is checked below.
+curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "${tarball}" "${LIBUSB_URL}"
 actual="$(shasum -a 256 "${tarball}" | awk '{print $1}')"
 [[ "${actual}" == "${LIBUSB_SHA256}" ]] \
   || die "sha256 mismatch for libusb tarball: got ${actual}, expected ${LIBUSB_SHA256}"
