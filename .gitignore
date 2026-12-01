@@ -55,3 +55,29 @@ build-tsan/
 build-asan/
 build-rel/
 build2/
+
+# ---- Signing material and secrets (never commit) ----
+*.p12
+*.p8
+*.pem
+*.cer
+*.key
+*.pfx
+*.mobileprovision
+.env
+.env.*
+.netrc
+sparkle_private_key*
+
+# ---- Release output ----
+*.dmg
+*.dmg.sparkle_guid
+/appcast.xml
+
+# ---- Xcode ----
+DerivedData/
+xcuserdata/
+*.xcuserstate
+
+# ---- Local agent settings ----
+.claude/settings.local.json
