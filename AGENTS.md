@@ -5,6 +5,8 @@
 >
 > **Shared-runner policy is mandatory**: before pushing anything, read [Section 10](#10-ci--shared-macos-runner-policy-mandatory-always). Every push can start macOS jobs on runners that other projects share.
 >
+> **Self-hosted runner**: the maintainer's Mac runs the `macos-26` jobs for trusted events; see [Section 12](#12-self-hosted-macos-runner-maintainers-mac) before changing any `runs-on`.
+>
 > **Writing and hygiene rules are mandatory**: comments, docs, secrets and leftover files follow [Section 11](#11-comments-documentation-and-repository-hygiene-mandatory-always).
 >
 > **Naming**: Starting in 1.0, this project was renamed **TetherKitNext** (maintained by Issen Software Group, forked from `XiaoMiku01/TetherKit`). Identifiers in the historical entries prior to row 42 of Section 5 were batch-renamed alongside the codebase and describe behavior at the time they were written (originally named `TetherKit` / `tetherkit-cli` / `com.tetherkit.*`).
@@ -513,6 +515,8 @@ GitHub-hosted macOS runners are shared and scarce. GitHub's documented limit is 
 | `ui-snapshots` label, PR leaving draft with GUI changes, or manual run | UI snapshots (macOS 26 + 15) |
 | `v*` tag | Release build (one job) |
 
+Jobs listed as `macos-26` run on the maintainer's **self-hosted Mac** for trusted events (section 12); pull requests from forks always use GitHub's runners.
+
 - `push` triggers only on `main`; branches are covered by their PR. **Never** add `push: branches: ["**"]` back: it doubled every run.
 - Concurrency groups use `github.event.pull_request.number || github.ref`, so a new push cancels the previous run of the same PR.
 - `CI result` (`ci.yml` `result` job) is the single required check: it always reports, so skipped jobs never block a merge. It is an **allowlist**: only `success` and `skipped` pass. Anything else fails it, including `abandoned` (a job no runner ever picked up, seen on 2026-12-01 when the macOS queue was saturated). Never turn it back into a denylist of `failure`/`cancelled`.
@@ -568,4 +572,41 @@ Much of this codebase was written or translated with AI agents. A repository-wid
 1. **Nothing generated or temporary is committed**: build output, logs, screenshots, reports, plans, `.orig`/`.rej`/`.bak` files, agent notes or summaries. Agent scratch work stays outside the repository.
 2. **Every committed asset is referenced** (by the README, a doc, a script or the build). Delete unreferenced images and scripts.
 3. **Reports to the user go in the chat or PR, not in new Markdown files**, unless the maintainer asks for a document.
+
+---
+
+## 12. Self-Hosted macOS Runner (Maintainer's Mac)
+
+GitHub's Apple Silicon queue can stay saturated for hours (on 2026-12-01 two release attempts were cancelled after ~15 min each with "The job was not acquired by Runner of type hosted"). The maintainer runs a private self-hosted runner, and the workflows use it for the jobs that would otherwise take a `macos-26` runner.
+
+### 12.1 What runs where (implemented in the workflows)
+
+- **On the self-hosted Mac** (runner labels `self-hosted` + `macOS`): every job that would use `macos-26` (C++ + feth ABI on macOS 26, universal app + DMG, ThreadSanitizer, CodeQL C/C++ and Swift, clang-tidy, UI snapshots on macOS 26, and the release build), **only for trusted events**: pushes, tags, schedules, manual runs, and pull requests whose head branch is in this repository.
+- **On GitHub's runners**: macOS 15, 15-Intel and 27 jobs, all Linux jobs, and **every job of a pull request from a fork**. The expression in each `runs-on` checks `github.event.pull_request.head.repo.full_name == github.repository`; never remove that check, or outside code runs on the maintainer's machine.
+- **Kill switch**: repository variable `MACOS_SELF_HOSTED` = `false` sends everything back to GitHub's runners (runner offline, being rebuilt, or suspected compromised).
+- One runner runs one job at a time; a full set queues on it. That is expected and costs no shared capacity.
+
+### 12.2 Machine requirements
+
+1. **macOS 26** on Apple hardware (it stands in for `macos-26`; CodeQL is pinned to macOS 26 / Xcode 26, pitfall 46). A VM (UTM, Parallels, Tart) is preferred over the everyday Mac.
+2. **Xcode 26** installed as `/Applications/Xcode_26.<n>.app` (rename or symlink): the workflows select Xcode by that name, as on GitHub's images. Open it once to accept the licence and install components.
+3. **Homebrew** packages: `cmake llvm libusb python gh`.
+4. **Passwordless `sudo` for the runner's user**: the workflows run `xcode-select`, `sysctl` and the root `feth` tests with `sudo`.
+5. **Logged-in GUI session** (automatic login for the runner user, runner installed with `./svc.sh install` as a LaunchAgent): the DMG layout is applied through Finder via AppleScript, and UI snapshots use `screencapture`. Approve once, when macOS asks, **Automation → Finder** and **Screen Recording** for the runner.
+6. Never sleeps (System Settings › Energy), at least 60 GB free, network access to github.com, Apple's notary service and Homebrew.
+
+### 12.3 Protection (the repository is public)
+
+1. **Fork pull requests never reach the runner** (12.1). Also set **Settings › Actions › General › Fork pull request workflows → Require approval for all external contributors**.
+2. **Repository-scoped runner** (or, at organization level, a runner group limited to this repository and to selected workflows).
+3. **Dedicated machine or VM**: no personal accounts, Apple ID, browser profiles, SSH keys, cloud credentials or other repositories' runners on it. Use a dedicated standard macOS user for the runner (its only extra right is passwordless `sudo`). Keep a clean snapshot and restore it after anything suspicious, or periodically.
+4. **Secrets pass through it**: the release job imports the Developer ID certificate and the notary key into a temporary keychain that is deleted at the end, and pipes the Sparkle key to `sign_update`. Treat the runner as being as sensitive as those keys: FileVault on, firewall on, automatic macOS security updates, no inbound services (no Screen Sharing or SSH exposed to the internet).
+5. **Workflows stay pinned** (SHA-pinned actions, pitfall 32) and `persist-credentials: false`, so a job cannot reuse the repository token after checkout.
+6. **If the machine may be compromised**: set `MACOS_SELF_HOSTED=false`, remove the runner (Settings › Actions › Runners), restore the VM from snapshot, and rotate the Developer ID certificate, the notary API key and, if a release ran there, review the Sparkle key with the maintainer (section 9).
+
+### 12.4 Maintenance
+
+- The runner application updates itself; keep macOS and Xcode 26 updated within the 26.x line.
+- `actions/checkout` cleans the workspace, but `_work` caches grow: clear `~/actions-runner/_work/_tool` and old `_work` folders occasionally.
+- After a macOS major upgrade (e.g. to 27), do not keep it as the `macos-26` stand-in: CodeQL and the shipping builds must stay on macOS/Xcode 26 (pitfalls 33, 46).
 

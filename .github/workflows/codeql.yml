@@ -39,7 +39,8 @@ permissions:
 jobs:
   analyze:
     name: CodeQL · ${{ matrix.language }}
-    runs-on: ${{ matrix.runner }}
+    # macos-26 entries use the self-hosted Mac for trusted events (AGENTS.md section 12).
+    runs-on: ${{ matrix.runner == 'macos-26' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.MACOS_SELF_HOSTED != 'false' && fromJSON('["self-hosted","macOS"]') || matrix.runner }}
     timeout-minutes: 60
     permissions:
       contents: read

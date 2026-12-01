@@ -119,7 +119,7 @@ jobs:
     name: clang-tidy (changed files, advisory)
     needs: tidy-files
     if: needs.tidy-files.outputs.list != ''
-    runs-on: macos-26
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.MACOS_SELF_HOSTED != 'false' && fromJSON('["self-hosted","macOS"]') || 'macos-26' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
