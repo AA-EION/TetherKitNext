@@ -62,6 +62,9 @@ struct MenuBarPanel: View {
         // explicit identity forces a rebuild. The panel would catch up on the next poll anyway, but when the user
         // changes the language from the panel they are looking at it, and a lag would read as "did not take effect".
         .id(model.languageRevision)
+        // While the panel is open the app polls at the foreground pace (PollingPolicy).
+        .onAppear { model.menuPanelDidAppear() }
+        .onDisappear { model.menuPanelDidDisappear() }
     }
 
     private var header: some View {

@@ -130,6 +130,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     /// Shows the window and brings the app forward. Idempotent: safe from launch, the menu bar panel, and Dock /
     /// Finder reopen alike.
     func present() {
+        model.mainWindowWillShow()
         if NSApp.activationPolicy() != .regular {
             NSApp.setActivationPolicy(.regular)
         }
@@ -157,7 +158,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        model.windowDidDisappear()
+        model.mainWindowDidClose()
     }
 
     func windowDidMiniaturize(_ notification: Notification) {
@@ -175,17 +176,23 @@ private struct MainWindowRoot: View {
 
     var body: some View {
         let compact = model.interfaceStyle == .simple && model.helperAvailability.isAvailable
-        ContentView(model: model)
-            .frame(minWidth: compact ? SimpleView.windowSize.width : Design.Window.minWidth,
-                   minHeight: compact ? SimpleView.windowSize.height : Design.Window.minHeight)
-            .onAppear {
-                MainWindowController.shared?.applyLayout(compact: compact, animate: false)
+        ZStack {
+            // A closed window keeps no view tree (AppModel.showsWindowContent): hidden SwiftUI views still re-run
+            // layout on every poll.
+            if model.showsWindowContent {
+                ContentView(model: model)
             }
-            .onChange(of: compact) { _, compact in
-                MainWindowController.shared?.applyLayout(compact: compact, animate: true)
-            }
-            // Rebuild on a language switch (SwiftUI cannot see the global string table change;
-            // docs/GUI-ARCHITECTURE.md).
-            .id(model.languageRevision)
+        }
+        .frame(minWidth: compact ? SimpleView.windowSize.width : Design.Window.minWidth,
+               minHeight: compact ? SimpleView.windowSize.height : Design.Window.minHeight)
+        .onAppear {
+            MainWindowController.shared?.applyLayout(compact: compact, animate: false)
+        }
+        .onChange(of: compact) { _, compact in
+            MainWindowController.shared?.applyLayout(compact: compact, animate: true)
+        }
+        // Rebuild on a language switch (SwiftUI cannot see the global string table change;
+        // docs/GUI-ARCHITECTURE.md).
+        .id(model.languageRevision)
     }
 }

@@ -11,8 +11,8 @@ import TetherKitNextUIModel
 /// Menu-bar-only mode: closing the main window does not quit. The app drops to the `.accessory` activation
 /// policy (no Dock icon, no app menu) and lives on as the menu bar item with live rates. Sessions run in the
 /// daemon anyway; the app is only a window onto them. Reopening the window from the menu bar item brings the
-/// Dock icon back. Polling keeps going (the menu bar needs it) but slows to 2 s while the window is closed
-/// and no session is running.
+/// Dock icon back. Polling keeps going (the menu bar needs it) at the background pace of `PollingPolicy`, and
+/// the closed window keeps no view tree (`AppModel.showsWindowContent`).
 @main
 struct TetherKitNextApplication: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if launchedAsLoginItem {
             // Start quietly in the menu bar; the window is one click away.
             NSApp.setActivationPolicy(.accessory)
-            model.windowDidDisappear()
+            model.mainWindowDidClose()
         } else {
             windowController.present()
         }

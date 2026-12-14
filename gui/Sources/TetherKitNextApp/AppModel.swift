@@ -197,9 +197,20 @@ final class AppModel {
     /// changes.
     private var lastDeviceRefresh: ContinuousClock.Instant?
 
-    /// Whether the main window is visible. It only affects the polling pace; the Dock icon policy is derived
-    /// from AppKit window notifications in AppDelegate.
+    /// Whether the main window is visible (not closed or minimized). It only affects the polling pace; the Dock
+    /// icon policy is derived from AppKit window notifications in AppDelegate.
     private var isWindowVisible = true
+
+    /// Whether the main window's view tree exists. Closing the window only orders it out, and a hidden SwiftUI
+    /// tree still re-runs layout (charts included) on every model change, so it is dropped while closed and
+    /// rebuilt when the window is shown again.
+    private(set) var showsWindowContent = true
+
+    /// The menu bar panel is open: it shows details, so polling runs at the foreground pace.
+    private var isMenuPanelVisible = false
+
+    /// When each part of a poll last ran (monotonic seconds), for `PollingPolicy.isDue`.
+    @ObservationIgnored private var lastPollWork: [PollingPolicy.Work: TimeInterval] = [:]
 
     /// The cached authorization token. nil means the next privileged operation shows the dialog.
     ///
@@ -213,15 +224,6 @@ final class AppModel {
 
 
 
-
-    /// Polling period.
-    ///
-    /// 500 ms balances "looks real-time" against XPC round-trip load: faster is invisible to the eye, slower
-    /// makes the rate curve choppy.
-    private static let pollInterval: Duration = .milliseconds(500)
-
-    /// The polling interval in background standby (window closed, no session running).
-    private static let backgroundPollInterval: Duration = .seconds(2)
 
     /// The minimum interval of device enumeration.
     ///
@@ -302,25 +304,60 @@ final class AppModel {
         Task { await refresh() }
     }
 
-    /// The main window closes. The app moves to background mode; polling continues (the menu bar needs the data) but
-    /// slows down.
+    /// The main window is hidden (closed or minimized). Polling continues for the menu bar but slows down.
     func windowDidDisappear() {
         isWindowVisible = false
     }
 
-    /// The polling interval to use right now.
-    ///
-    /// The fast pace applies while a session runs (the menu bar shows live rates), while it starts or stops
-    /// (the user is waiting), and while the window is open. Only background standby slows down: polling then
-    /// only probes the helper and scans devices, which nobody needs every half second.
+    /// The main window is about to be shown: rebuild its view tree first, so it never appears empty.
+    func mainWindowWillShow() {
+        showsWindowContent = true
+    }
+
+    /// The main window was closed (or never shown, for a login-item launch): drop its view tree.
+    func mainWindowDidClose() {
+        showsWindowContent = false
+        windowDidDisappear()
+    }
+
+    /// The menu bar panel opened: poll at the foreground pace and refresh at once.
+    func menuPanelDidAppear() {
+        guard !isMenuPanelVisible else { return }
+        isMenuPanelVisible = true
+        Task { await refresh() }
+    }
+
+    func menuPanelDidDisappear() {
+        isMenuPanelVisible = false
+    }
+
+    private var pollingContext: PollingPolicy.Context {
+        PollingPolicy.Context(
+            windowVisible: isWindowVisible,
+            menuPanelVisible: isMenuPanelVisible,
+            sessionActive: status.runState == .running || status.runState.isTransitional,
+            menuBarShowsSpeed: UserDefaults.standard.object(forKey: PreferenceKey.menuBarShowsSpeed) as? Bool
+                ?? true)
+    }
+
+    /// The polling interval to use right now (see `PollingPolicy`).
     private var pollDelay: Duration {
-        let sessionActive = status.runState == .running || status.runState.isTransitional
-        return sessionActive || isWindowVisible ? Self.pollInterval : Self.backgroundPollInterval
+        PollingPolicy.interval(pollingContext)
+    }
+
+    /// Whether `work` should run in this poll; records the run when it is due.
+    private func claimPollWork(_ work: PollingPolicy.Work) -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard PollingPolicy.isDue(work, lastRun: lastPollWork[work], now: now, pollingContext) else { return false }
+        lastPollWork[work] = now
+        return true
     }
 
     // MARK: - Polling
 
-    private func refresh() async {
+    /// Probes the daemon's version and protocol revision. Returns false when this poll should stop: the daemon is
+    /// unreachable or speaks another protocol revision.
+    private func checkHelperVersion() async -> Bool {
         do {
             let (revision, version, build) =
                 HelperConstants.decodeVersion(try await client.helperVersion())
@@ -331,7 +368,7 @@ final class AppModel {
                 // update, and two messages would suggest two problems.
                 helperVersionMismatch = nil
                 // With a mismatched interface, stop sending requests: parameter and reply shapes may differ.
-                return
+                return false
             }
             helperAvailability = .available(version: version)
             helperVersionMismatch = Self.versionMismatch(installed: version, build: build)
@@ -348,13 +385,22 @@ final class AppModel {
         } catch {
             // While the daemon restarts it is briefly unreachable. Keep what we had instead of flashing the setup
             // steps as if it were not registered.
-            if isRestartingHelper { return }
+            if isRestartingHelper { return false }
             languageSyncedDaemon = nil
             helperAvailability = .missing(reason: error.localizedDescription)
             helperVersionMismatch = nil
             helperNeedsApproval = HelperInstaller.needsApproval
             // If it cannot connect, stop here: every further request would repeat the same failure and flood the log.
-            return
+            return false
+        }
+        return true
+    }
+
+    private func refresh() async {
+        // The version check also detects a restarted or replaced daemon. While the daemon is unavailable it runs
+        // every poll; while it is available it follows the background spacing.
+        if !helperAvailability.isAvailable || claimPollWork(.helperVersion) {
+            guard await checkHelperVersion() else { return }
         }
 
         if environment == nil {
@@ -365,7 +411,7 @@ final class AppModel {
         if let fresh = try? await client.sessionStatus() {
             apply(status: fresh)
         }
-        if let feed = try? await client.drainFeed() {
+        if claimPollWork(.feed), let feed = try? await client.drainFeed() {
             apply(feed: feed)
         }
 
@@ -391,11 +437,11 @@ final class AppModel {
             }
         }
 
-        if !status.systemInterface.isEmpty {
+        if status.systemInterface.isEmpty {
+            networkState = .empty
+        } else if claimPollWork(.network) {
             networkState = (try? await client.queryNetwork(interface: status.systemInterface))
                 ?? .empty
-        } else {
-            networkState = .empty
         }
 
         restartHelperAfterUpdateIfNeeded()
