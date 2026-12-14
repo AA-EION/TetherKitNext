@@ -114,9 +114,6 @@ class FethInterface {
   ///   5. the caller must be root.
   [[nodiscard]] Status PeerWith(const FethInterface& peer);
 
-  /// Unpairs the peer (writes an empty peer name).
-  [[nodiscard]] Status Unpeer();
-
   /// Queries the current peer name; returns an empty string when unpaired.
   [[nodiscard]] Result<std::string> QueryPeer() const;
 

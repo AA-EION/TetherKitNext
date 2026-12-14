@@ -166,11 +166,11 @@ Swift targets only import `libtetherkitnext` (exporting only `_tk_*` symbols via
 | Category | Convention | Example |
 |---|---|---|
 | Namespace | `lower_case` | `tetherkitnext`, `tetherkitnext::rndis` |
-| Types (`class`/`struct`/`enum`/alias) | `CamelCase` | `RndisStateMachine`, `BpfLink` |
-| Functions & Methods | `CamelCase` | `SendEncapsulatedCommand()` |
-| Local variables & parameters | `lower_case` | `frame_len`, `max_transfer_size` |
-| Private / protected member variables | `lower_case_` (trailing underscore) | `handle_`, `request_id_` |
-| Constants (`constexpr` / enum values) | `k` + `CamelCase` | `kMaxFrameSize`, `kCacheLineSize` |
+| Types (`class`/`struct`/`enum`/alias) | `CamelCase` | `StateMachine`, `BpfLink` |
+| Functions & Methods | `CamelCase` | `Transact()` |
+| Local variables & parameters | `lower_case` | `frame_bytes`, `max_transfer_size` |
+| Private / protected member variables | `lower_case_` (trailing underscore) | `handle_`, `awaited_request_id_` |
+| Constants (`constexpr` / enum values) | `k` + `CamelCase` | `kNotificationBytes`, `kCacheLineSize` |
 | Macros | `UPPER_CASE` | |
 | Filenames | `snake_case`, `.cc` and `.h` | `spsc_ring.h`, `bpf_link.cc` |
 
@@ -430,6 +430,12 @@ TETHERKITNEXT_LIB_DIR=$PWD/build/lib swift test  --package-path gui
 
 # Full release build: universal libusb + universal C++ + tests + App + DMG
 ./scripts/build-release.sh
+
+# Code graph for dead-code and architecture checks (Graphify; local tree-sitter parse, no API key).
+# Output goes to graphify-out/ (git-ignored). Cross-check every "unused" symbol with git grep:
+# the graph does not link Swift `.member` uses, protocol callbacks or C API exports.
+uv tool install graphifyy && graphify extract . --code-only
+GRAPHIFY_BACKEND=none graphify cluster-only .   # report in graphify-out/GRAPH_REPORT.md without LLM labels
 
 # Smoke-test CLI localization (English & Chinese)
 ./build/bin/tetherkitnext-cli --lang en --help

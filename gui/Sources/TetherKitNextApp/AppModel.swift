@@ -5,89 +5,6 @@ import TetherKitNextCore
 import TetherKitNextIPC
 import TetherKitNextUIModel
 
-/// The instantaneous rate obtained from one sample.
-struct ThroughputSample: Identifiable, Equatable {
-    let id = UUID()
-    let timestamp: Date
-    let receiveBitsPerSecond: Double
-    let transmitBitsPerSecond: Double
-    let receivePacketsPerSecond: Double
-    let transmitPacketsPerSecond: Double
-
-    static let zero = ThroughputSample(timestamp: .distantPast, receiveBitsPerSecond: 0,
-                                       transmitBitsPerSecond: 0, receivePacketsPerSecond: 0,
-                                       transmitPacketsPerSecond: 0)
-}
-
-/// Consecutive repeated logs are folded into one.
-///
-/// Periodic paths (such as device enumeration every 2 seconds) would otherwise fill the whole column with
-/// the same sentence and drown the informative lines. The id comes from the first entry; repeats only update
-/// the count and timestamp, so the row keeps its identity and the list need not rebuild it.
-struct CollapsedLogEntry: Identifiable {
-    let first: LogEntry
-    private(set) var latest: LogEntry
-    private(set) var count: Int = 1
-
-    init(_ entry: LogEntry) {
-        first = entry
-        latest = entry
-    }
-
-    var id: UUID { first.id }
-
-    /// Only entries identical apart from the timestamp count as repeats: messages that carry changing values
-    /// (addresses, counts) stay on separate lines.
-    func matches(_ entry: LogEntry) -> Bool {
-        entry.level == first.level && entry.thread == first.thread
-            && entry.message == first.message
-    }
-
-    mutating func absorb(_ entry: LogEntry) {
-        latest = entry
-        count += 1
-    }
-}
-
-/// The reachability of the helper. The UI uses it to choose between the setup steps and normal operation.
-enum HelperAvailability: Equatable {
-    case unknown
-    case available(version: String)
-    case missing(reason: String)
-    /// The installed helper speaks a different XPC protocol revision than this app.
-    ///
-    /// A separate state rather than part of `missing`: the setup page must tell "not registered" apart from
-    /// "registered but incompatible".
-    case outdated(installed: Int, expected: Int)
-
-    var isAvailable: Bool {
-        if case .available = self { return true }
-        return false
-    }
-}
-
-/// The running background component differs in version or build from the one this app bundles.
-///
-/// After the app is replaced the daemon keeps running the old binary until it is restarted. The protocol is
-/// still compatible, so the app keeps working and offers "Restart background component". This differs from
-/// `HelperAvailability.outdated`, where the protocol itself does not match and further calls would hang or
-/// crash, so the UI stops at the setup page.
-struct HelperVersionMismatch: Equatable {
-    /// The running component's version, e.g. `"0.1.3"`.
-    let installed: String
-    /// The version this app bundles, which the restart brings in.
-    let expected: String
-}
-
-/// The result of a manual "check for updates", driving a popup.
-enum UpdateCheckResult: Equatable {
-    case upToDate(current: String)
-    case updateAvailable(UpdateChecker.Release)
-    case failed(String)
-    /// A development build (the bare executable from `swift run`) has no version number to compare.
-    case unavailable
-}
-
 /// All of the UI's state and actions.
 ///
 /// Everything goes through the helper rather than calling the library directly. The app runs as an ordinary
@@ -212,18 +129,8 @@ final class AppModel {
     /// When each part of a poll last ran (monotonic seconds), for `PollingPolicy.isDue`.
     @ObservationIgnored private var lastPollWork: [PollingPolicy.Work: TimeInterval] = [:]
 
-    /// The cached authorization token. nil means the next privileged operation shows the dialog.
-    ///
-    /// There is no expiry time of our own: the system timeout comes from the authorization database (an
-    /// administrator can change it), so a local copy could only disagree. The helper's verification result decides.
-    private var cachedAuthorization: AuthorizationToken?
-
-    /// The daemon refused a Touch ID-confirmed request (the user is not an administrator). The administrator
-    /// dialog is used for the rest of this run.
-    private var presenceRejected = false
-
-
-
+    /// Touch ID / administrator authorization for privileged daemon calls, with its credential cache.
+    @ObservationIgnored private let authorization = PrivilegedAuthorization()
 
     /// The minimum interval of device enumeration.
     ///
@@ -983,7 +890,7 @@ final class AppModel {
         } catch {
             alertMessage = error.localizedDescription
         }
-        cachedAuthorization = nil
+        authorization.forget()
         UserPresence.reset()
         helperNeedsApproval = false
         commandLineToolState = .current
@@ -1083,76 +990,19 @@ final class AppModel {
     private static let updateKnownVersionKey = "updateKnownVersion"
     private static let updateKnownPageKey = "updateKnownPageURL"
 
-    /// Executes a privileged operation with an authorization credential, showing the system dialog only when
-    /// necessary.
-    ///
-    /// The token is cached because `system.privilege.admin` has `shared = false` and `timeout = 300`:
-    /// a credential is not shared across AuthorizationRefs, so a fresh ref per operation would make the user
-    /// authenticate again ("connect, configure network, disconnect" would prompt three times), while the
-    /// credential on one ref stays valid for 5 minutes. The first operation prompts; later ones within 5
-    /// minutes do not. After expiry the helper's verification fails and says it is an authorization problem;
-    /// we then drop the cache, prompt again and retry, so the user sees a dialog before the operation instead
-    /// of an inexplicable failure.
-    ///
-    /// The token has to be kept alive rather than only its external form: the external form is a key into the
-    /// authorization in securityd, and once the AuthorizationRef is released the helper reports -60005 when
-    /// restoring it. `cachedAuthorization` holds the token and `withExtendedLifetime` keeps it alive until the
-    /// XPC round trip ends.
-    ///
-    /// Cancelling is normal, so it shows no error. Returns whether `body` ran to completion.
+    /// Runs `body` with the least prompting the system allows (see `PrivilegedAuthorization`). A failure is
+    /// shown as an alert; cancelling is normal and shows nothing. Returns whether `body` ran to completion.
     @discardableResult
     private func authorized(prompt: String = L(.authPromptSession),
                             reason: String = L(.presenceReasonSession),
                             _ body: @escaping (Data) async throws -> Void) async -> Bool {
-        // Team-signed builds: Touch ID (or the login password) instead of the administrator dialog, with no
-        // authorization data at all (see UserPresence for why that is safe). The daemon still refuses it for
-        // non-admin users; then we fall through to the admin dialog below and stop trying for the rest of this run.
-        if UserPresence.isAvailable && !presenceRejected {
-            do {
-                try await UserPresence.confirm(reason: reason)
-                try await body(Data())
-                return true
-            } catch UserPresence.Failure.cancelled {
-                return false
-            } catch UserPresence.Failure.unavailable {
-                // No Touch ID and no password fallback: use the admin dialog.
-            } catch let failure as HelperClient.Failure where failure.isAuthorizationProblem {
-                presenceRejected = true
-            } catch {
-                alertMessage = error.localizedDescription
-                return false
-            }
-        }
-
-        // First pass: use the cache if there is one, without disturbing the user.
-        if let cached = cachedAuthorization {
-            // withExtendedLifetime cannot take an async closure, so defer pins the token until the end of scope. A
-            // local let is not enough: ARC may release it right after the last read of externalForm, before the XPC
-            // round trip returns.
-            defer { withExtendedLifetime(cached) {} }
-            do {
-                try await body(cached.externalForm)
-                return true
-            } catch let failure as HelperClient.Failure where failure.isAuthorizationProblem {
-                // The credential expired. Drop the cache and fall through to "re-authorize + retry".
-                cachedAuthorization = nil
-            } catch {
-                alertMessage = error.localizedDescription
-                return false
-            }
-        }
-
-        // Second pass: show the dialog to get a new credential, then execute (or retry).
-        do {
-            let token = try AuthorizationBroker.requestAuthorization(prompt: prompt)
-            defer { withExtendedLifetime(token) {} }
-            cachedAuthorization = token
-            try await body(token.externalForm)
+        switch await authorization.run(prompt: prompt, reason: reason, body) {
+        case .completed:
             return true
-        } catch AuthorizationBroker.Failure.userCancelled {
+        case .cancelled:
             return false
-        } catch {
-            alertMessage = error.localizedDescription
+        case .failed(let message):
+            alertMessage = message
             return false
         }
     }

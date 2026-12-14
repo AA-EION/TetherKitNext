@@ -205,7 +205,6 @@ void UsbDataChannel::OnReceiveComplete(Slot& slot) noexcept {
             continue;
           }
           if (outcome == rndis::ReadOutcome::kMalformed) {
-            malformed_transfers_.fetch_add(1, std::memory_order_relaxed);
             rx_counters_->AddDroppedMalformed();
             TETHERKITNEXT_TRACE_TR(Msg::kUsbMalformedRndisMessage,
                                rndis::MalformedReasonName(reader.Reason()),

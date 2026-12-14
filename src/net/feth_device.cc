@@ -220,8 +220,7 @@ void FethInterface::Destroy() noexcept {
     TETHERKITNEXT_ERROR_TR(Msg::kNetDestroyFailed, name, request.error().ToString());
     return;
   }
-  // feth_clone_destroy automatically unpairs the peer first internally, so we need not Unpeer
-  // first.
+  // feth_clone_destroy unpairs the peer itself, so no separate unpair is needed.
   if (const auto status = socket->Call(SIOCIFDESTROY, &*request, "ioctl(SIOCIFDESTROY)"); !status) {
     TETHERKITNEXT_ERROR_TR(Msg::kNetDestroyFailed, name, status.error().ToString());
     return;
@@ -299,20 +298,6 @@ Status FethInterface::PeerWith(const FethInterface& peer) {
   }
 
   TETHERKITNEXT_INFO_TR(Msg::kNetPeered, name_, peer.Name());
-  return Ok();
-}
-
-Status FethInterface::Unpeer() {
-  if (!Valid()) {
-    return std::unexpected(Error::Generic(Tr(Msg::kNetUnpeerInvalidObject)));
-  }
-  TETHERKITNEXT_ASSIGN_OR_RETURN(const auto socket, IoctlSocket::Open());
-
-  // An empty peer name (first byte '\0') means unpair.
-  FethRequest payload{};
-  TETHERKITNEXT_RETURN_IF_ERROR(CallFethDriverIoctl(
-      socket, name_, kSetDriverSpec, static_cast<unsigned long>(FethSetCommand::kSetPeer), payload,
-      Tr(Msg::kNetUnpeerIoctlWhat)));
   return Ok();
 }
 

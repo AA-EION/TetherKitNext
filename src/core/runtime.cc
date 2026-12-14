@@ -105,11 +105,6 @@ RuntimeSnapshot Runtime::Snapshot() const {
   return snapshot_;
 }
 
-std::string Runtime::SystemInterfaceName() const {
-  const std::lock_guard<std::mutex> guard(snapshot_mutex_);
-  return snapshot_.system_interface;
-}
-
 // =============================================================================
 // Control thread
 // =============================================================================

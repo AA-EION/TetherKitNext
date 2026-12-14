@@ -242,9 +242,6 @@ class Runtime final : public rndis::StateMachineObserver {
   /// Takes a consistent state snapshot. **Callable from any thread**.
   [[nodiscard]] RuntimeSnapshot Snapshot() const;
 
-  /// System-side NIC name, used to print "what to do next" for the user.
-  [[nodiscard]] std::string SystemInterfaceName() const;
-
   // StateMachineObserver (all invoked on the control thread)
   void OnStateChanged(rndis::State from, rndis::State to) override;
   void OnNegotiated(const rndis::NegotiatedParameters& parameters,

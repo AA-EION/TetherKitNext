@@ -136,10 +136,6 @@ class FrameRing {
     return true;
   }
 
-  /// Number of free slots from the producer's point of view. Used before unpacking to decide
-  /// whether the whole batch fits, avoiding half-batch drops.
-  [[nodiscard]] std::size_t WritableApprox() noexcept { return cursor_.WritableApprox(); }
-
   /// Batch write session. **On the data path, always use this instead of per-frame TryPush.**
   ///
   /// One release store makes the cache line holding the write position bounce across cores once

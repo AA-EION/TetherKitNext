@@ -156,10 +156,6 @@ TETHERKITNEXT_MESSAGE(kNetPeerRejected,
                   "this macOS version")
 TETHERKITNEXT_MESSAGE(kNetPeerFailed, "把 {} 与 {} 配对失败", "failed to pair {} with {}")
 TETHERKITNEXT_MESSAGE(kNetPeered, "已把 {} 与 {} 配对", "paired {} with {}")
-TETHERKITNEXT_MESSAGE(kNetUnpeerInvalidObject, "解绑失败：接口对象无效",
-                  "unpairing failed: invalid interface object")
-TETHERKITNEXT_MESSAGE(kNetUnpeerIoctlWhat, "ioctl(SIOCSDRVSPEC, IF_FAKE_S_CMD_SET_PEER) 解绑",
-                  "ioctl(SIOCSDRVSPEC, IF_FAKE_S_CMD_SET_PEER) to unpair")
 TETHERKITNEXT_MESSAGE(kNetQueryPeerInvalidObject, "查询 peer 失败：接口对象无效",
                   "peer query failed: invalid interface object")
 TETHERKITNEXT_MESSAGE(kNetSetMtuInvalidObject, "设置 MTU 失败：接口对象无效",

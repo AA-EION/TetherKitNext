@@ -111,14 +111,6 @@ class SpscCursor {
                      std::memory_order_release);
   }
 
-  /// Remaining writable slots from the producer's point of view (may be conservative, because the
-  /// cached read position is used).
-  [[nodiscard]] std::size_t WritableApprox() noexcept {
-    const std::uint64_t write_pos = write_pos_.load(std::memory_order_relaxed);
-    cached_read_pos_ = read_pos_.load(std::memory_order_acquire);
-    return capacity_ - static_cast<std::size_t>(write_pos - cached_read_pos_);
-  }
-
   // ---------------------------------------------------------------------------
   // Consumer side (only the consumer thread may call)
   // ---------------------------------------------------------------------------

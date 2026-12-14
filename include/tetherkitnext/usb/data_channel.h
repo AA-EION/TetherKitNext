@@ -218,12 +218,6 @@ class UsbDataChannel final : public DataChannel {
     return async_send_errors_.load(std::memory_order_relaxed);
   }
 
-  /// Cumulative number of transfers dropped because of malformed RNDIS messages, used to diagnose
-  /// device bugs.
-  [[nodiscard]] std::uint64_t MalformedTransfers() const noexcept {
-    return malformed_transfers_.load(std::memory_order_relaxed);
-  }
-
  private:
   UsbDataChannel() = default;
 
@@ -291,8 +285,6 @@ class UsbDataChannel final : public DataChannel {
   std::atomic<bool> shutting_down_{false};
   /// Whether teardown has completed (Shutdown is idempotent).
   bool shutdown_complete_ = false;
-
-  std::atomic<std::uint64_t> malformed_transfers_{0};
 
   /// Waits for the in-flight count to reach zero.
   std::mutex drain_mutex_;
