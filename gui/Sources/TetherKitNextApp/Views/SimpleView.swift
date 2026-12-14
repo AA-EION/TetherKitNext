@@ -15,10 +15,15 @@ import TetherKitNextUIModel
 ///   * auto-connect holding back because the Mac is already online,
 ///   * a pending app update or background-component restart (dot on the gear),
 ///   * after an update, a one-line, dismissible support link (`SupportFooter`).
+///
+/// It should feel alive without costing anything while hidden: the light around the button takes the state's color
+/// and, while connected, brightens with the traffic; the window carries a faint wash of the same color; a small
+/// card shows both speeds, the last minute of traffic and the session time.
 struct SimpleView: View {
     @Bindable var model: AppModel
     let requestHelperUpdate: () -> Void
     @State private var showingSettings = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let windowSize = CGSize(width: 380, height: 460)
 
@@ -32,12 +37,20 @@ struct SimpleView: View {
             Spacer(minLength: 28)
             deviceChip
             PowerButton(model: model)
+                .background { StateGlow(color: mood.color, intensity: mood.intensity) }
             statusBlock
             Spacer(minLength: 28)
         }
         .padding(.horizontal, Design.Spacing.large)
         .padding(.bottom, Design.Spacing.large)
         .frame(width: Self.windowSize.width, height: Self.windowSize.height)
+        .background {
+            // The window takes on a faint wash of the state color, so the state reads from across the room.
+            LinearGradient(colors: [mood.color.opacity(0.14), mood.color.opacity(0.02)],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.8), value: mood)
         .overlay(alignment: .topTrailing) { gearButton }
         .overlay(alignment: .bottom) {
             // Below the centered group's minimum spacing, so it never covers the status; a failure banner is
@@ -57,6 +70,29 @@ struct SimpleView: View {
         }
     }
 
+    // MARK: Mood
+
+    /// The color and strength of the light around the power button. While connected the strength follows the
+    /// traffic, so the window visibly breathes with use without running an animation of its own.
+    private struct Mood: Equatable {
+        var color: Color
+        var intensity: Double
+    }
+
+    private var mood: Mood {
+        let working = runState.isTransitional || model.isStartingSession
+        if working { return Mood(color: .orange, intensity: 0.8) }
+        if isRunning {
+            let total = model.throughput.receiveBitsPerSecond + model.throughput.transmitBitsPerSecond
+            // log scale: idle keep-alives give a soft glow, a busy link (hundreds of Mbps) a full one.
+            let activity = min(1, log10(1 + total) / 9)
+            return Mood(color: Design.connectedGreenLight, intensity: 0.45 + 0.55 * activity)
+        }
+        if model.lastFailure != nil { return Mood(color: .red, intensity: 0.45) }
+        if !model.devices.isEmpty { return Mood(color: .accentColor, intensity: 0.6) }
+        return Mood(color: .gray, intensity: 0.3)
+    }
+
     // MARK: Device
 
     @ViewBuilder
@@ -66,7 +102,7 @@ struct SimpleView: View {
                 chip(icon: "iphone", title: connectedDeviceName,
                      detail: isRunning ? L(.simpleDeviceConnected) : nil, tint: .green)
             } else if model.devices.isEmpty {
-                chip(icon: "iphone.slash", title: L(.simpleNoDevice), detail: nil, tint: nil)
+                plugInIllustration
                 Text(L(.simpleNoDeviceHint))
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -79,6 +115,22 @@ struct SimpleView: View {
                 devicePicker
             }
         }
+    }
+
+    /// Mac, cable, phone: what to do, drawn instead of a "No device" label. The cable pulses gently (not with
+    /// Reduce Motion).
+    private var plugInIllustration: some View {
+        HStack(spacing: Design.Spacing.small) {
+            Image(systemName: "laptopcomputer")
+            Image(systemName: "cable.connector.horizontal")
+                .foregroundStyle(.tint)
+                .symbolEffect(.pulse, options: .repeating, isActive: !reduceMotion)
+            Image(systemName: "iphone")
+        }
+        .font(.system(size: 26, weight: .light))
+        .foregroundStyle(.secondary)
+        .accessibilityElement()
+        .accessibilityLabel(L(.simpleNoDevice))
     }
 
     /// Same name as the "ready" chip shows (`DeviceDescriptor.displayName`).
@@ -154,19 +206,19 @@ struct SimpleView: View {
                 .accessibilityElement(children: .combine)
 
                 if isRunning {
-                    HStack(spacing: Design.Spacing.medium) {
-                        Label(Format.bitrate(model.throughput.receiveBitsPerSecond),
-                              systemImage: "arrow.down")
-                        Label(Format.bitrate(model.throughput.transmitBitsPerSecond),
-                              systemImage: "arrow.up")
-                    }
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .contentTransition(.numericText())
+                    // The window is fixed-size: with an address hint below, only the speeds fit.
+                    LiveTrafficCard(model: model, compact: showsAddressHint)
                 }
             }
 
             linkHint
+        }
+    }
+
+    private var showsAddressHint: Bool {
+        switch model.linkAssessment {
+        case .waitingForAddress, .noAddress: return true
+        case .notConnected, .notConfigured, .internet, .localLink: return false
         }
     }
 
@@ -278,11 +330,13 @@ private struct PowerButton: View {
                 Circle()
                     .fill(isWorking ? AnyShapeStyle(Color.orange.opacity(0.12))
                           : isRunning ? AnyShapeStyle(Design.connectedGradient)
-                                      : AnyShapeStyle(.quaternary))
+                          : canStart ? AnyShapeStyle(Color.accentColor.opacity(0.12))
+                                     : AnyShapeStyle(.quaternary))
                 Circle()
                     .strokeBorder(isWorking ? Color.orange
                                   : isRunning ? Design.connectedGreen.opacity(0.35)
-                                              : Color.secondary.opacity(0.25),
+                                  : canStart ? Color.accentColor.opacity(0.6)
+                                             : Color.secondary.opacity(0.25),
                                   lineWidth: isWorking ? 4 : 3)
                 if isWorking {
                     PulsingRing(diameter: Self.diameter)
@@ -332,6 +386,121 @@ private struct PulsingRing: View {
                 expanded ? .easeOut(duration: 1.1) : .linear(duration: 0.01)
             }
             .frame(width: diameter, height: diameter)
+    }
+}
+
+/// Soft light behind the power button (see `SimpleView.mood`).
+private struct StateGlow: View {
+    let color: Color
+    let intensity: Double
+
+    var body: some View {
+        Circle()
+            .fill(RadialGradient(colors: [color.opacity(0.42 * intensity), color.opacity(0)],
+                                 center: .center, startRadius: 60, endRadius: 165))
+            .frame(width: 330, height: 330)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// While connected: both speeds, the last minute of traffic and how long the session has been up.
+private struct LiveTrafficCard: View {
+    var model: AppModel
+    var compact = false
+
+    var body: some View {
+        VStack(spacing: Design.Spacing.tight) {
+            HStack {
+                speed(model.throughput.receiveBitsPerSecond, symbol: "arrow.down", tint: .blue,
+                      caption: L(.downstreamShort))
+                Spacer(minLength: Design.Spacing.small)
+                speed(model.throughput.transmitBitsPerSecond, symbol: "arrow.up", tint: .purple,
+                      caption: L(.upstreamShort))
+            }
+            if !compact {
+                TrafficSparkline(samples: model.throughputHistory)
+                    .frame(height: 30)
+            }
+            if !compact, model.connectedDuration != nil {
+                // Ticks on its own: between polls nothing else redraws the card.
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    Label(Format.duration(model.connectedDuration ?? 0), systemImage: "clock")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(L(.statusConnected) + " " + Format.duration(model.connectedDuration ?? 0))
+                }
+            }
+        }
+        .padding(.horizontal, Design.Spacing.medium)
+        .padding(.vertical, Design.Spacing.small)
+        .frame(width: 280)
+        .glassSurface(cornerRadius: Design.Radius.control + 4)
+    }
+
+    private func speed(_ bitsPerSecond: Double, symbol: String, tint: Color, caption: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(tint)
+            Text(Format.bitrate(bitsPerSecond))
+                .font(.callout.weight(.medium).monospacedDigit())
+                .contentTransition(.numericText())
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(caption + " " + Format.bitrate(bitsPerSecond))
+    }
+}
+
+/// The last minute of traffic as two small area lines (down blue, up purple), scaled to the busiest sample.
+private struct TrafficSparkline: View {
+    let samples: [ThroughputSample]
+
+    var body: some View {
+        GeometryReader { geometry in
+            let down = samples.map(\.receiveBitsPerSecond)
+            let up = samples.map(\.transmitBitsPerSecond)
+            let peak = max(down.max() ?? 0, up.max() ?? 0, 1)
+            ZStack {
+                area(down, peak: peak, in: geometry.size, color: .blue)
+                area(up, peak: peak, in: geometry.size, color: .purple)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func points(_ values: [Double], peak: Double, in size: CGSize) -> [CGPoint] {
+        let step = size.width / CGFloat(max(values.count - 1, 1))
+        return values.enumerated().map { index, value in
+            CGPoint(x: CGFloat(index) * step, y: size.height * (1 - CGFloat(value / peak)))
+        }
+    }
+
+    @ViewBuilder
+    private func area(_ values: [Double], peak: Double, in size: CGSize, color: Color) -> some View {
+        let line = points(values, peak: peak, in: size)
+        if let first = line.first, let last = line.last, line.count > 1 {
+            Path { path in
+                path.move(to: CGPoint(x: first.x, y: size.height))
+                line.forEach { path.addLine(to: $0) }
+                path.addLine(to: CGPoint(x: last.x, y: size.height))
+                path.closeSubpath()
+            }
+            .fill(LinearGradient(colors: [color.opacity(0.28), color.opacity(0.02)],
+                                 startPoint: .top, endPoint: .bottom))
+            Path { path in
+                path.move(to: first)
+                line.dropFirst().forEach { path.addLine(to: $0) }
+            }
+            .stroke(color.opacity(0.9), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+        } else {
+            // Before the second sample: a flat baseline instead of an empty box.
+            Path { path in
+                path.move(to: CGPoint(x: 0, y: size.height))
+                path.addLine(to: CGPoint(x: size.width, y: size.height))
+            }
+            .stroke(color.opacity(0.3), lineWidth: 1)
+        }
     }
 }
 
