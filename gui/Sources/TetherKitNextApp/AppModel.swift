@@ -195,7 +195,15 @@ final class AppModel {
             }
         }
         restoreKnownUpdate()
-        // Starts Sparkle (when this build is configured for it) with the user's setting.
+        // Starts Sparkle (when this build is configured for it) with the user's setting. Scheduled updates it
+        // does not show itself light up the same hint as the check-only flow.
+        SoftwareUpdater.shared.onScheduledUpdateFound = { [weak self] version in
+            guard let self, let page = UpdateChecker.projectURL?.appendingPathComponent("releases/tag/v\(version)")
+            else { return }
+            let release = UpdateChecker.Release(version: version, pageURL: page)
+            self.remember(release)
+            self.availableUpdate = release
+        }
         SoftwareUpdater.shared.setAutomaticallyChecks(
             !UserDefaults.standard.bool(forKey: Self.updateCheckDisabledKey))
         Task { await checkForUpdatesQuietly() }

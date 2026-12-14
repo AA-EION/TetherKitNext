@@ -30,7 +30,6 @@ final class LinkAssessmentTests: XCTestCase {
     func testLeaseWithRouterIsInternet() {
         let result = assess(3, network(address: "172.19.0.5", router: "172.19.0.1"))
         XCTAssertEqual(result, .internet(address: "172.19.0.5", router: "172.19.0.1"))
-        XCTAssertTrue(result.canCarryInternet)
         XCTAssertFalse(result.isLocalOnly)
     }
 
@@ -57,7 +56,6 @@ final class LinkAssessmentTests: XCTestCase {
         let result = assess(2, network(address: "192.168.42.10"), peer: "192.168.42.1")
         XCTAssertEqual(result,
                        .localLink(address: "192.168.42.10", peer: "192.168.42.1", selfAssigned: false))
-        XCTAssertFalse(result.canCarryInternet)
         XCTAssertTrue(result.isLocalOnly)
     }
 

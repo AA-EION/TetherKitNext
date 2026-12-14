@@ -72,13 +72,6 @@ public enum LinkAssessment: Equatable, Sendable {
         return .noAddress(peer: peer, suggestion: peer.flatMap(suggestedHostAddress(forPeer:)))
     }
 
-    /// Whether routing all of the Mac's traffic through this link can work.
-    /// "Route all traffic" is only honoured for links that name a router.
-    public var canCarryInternet: Bool {
-        if case .internet = self { return true }
-        return false
-    }
-
     public var isLocalOnly: Bool {
         switch self {
         case .localLink, .noAddress: return true

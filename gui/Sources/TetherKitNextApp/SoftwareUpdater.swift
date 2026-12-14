@@ -14,6 +14,11 @@ import AppKit
 /// to carry the same code-signing identity (our Developer ID Team ID) as the installed one; the feed is
 /// served over HTTPS from GitHub releases.
 ///
+/// Gentle reminders: the app usually runs without a Dock icon, where Sparkle's scheduled-update window would open
+/// behind other apps. Scheduled updates found while the app is not in front are therefore handed to
+/// `onScheduledUpdateFound` (the gear dot and the Settings badge, which open this dialog when clicked); Sparkle shows
+/// its own window only when it would get focus anyway (at launch, or for a manual check).
+///
 /// Background component: replacing the app does not restart the SMAppService daemon (AGENTS.md pitfall 24),
 /// which keeps running the old binary. Before relaunching, this records that an update was installed; on the
 /// next launch AppModel restarts the daemon once its build differs and no session is running.
@@ -26,6 +31,13 @@ final class SoftwareUpdater {
 
     private let controller: SPUStandardUpdaterController?
     private let delegate = Delegate()
+    private let userDriverDelegate = UserDriverDelegate()
+
+    /// Called with the version of a scheduled update that Sparkle did not show itself (see "Gentle reminders").
+    var onScheduledUpdateFound: (@MainActor (String) -> Void)? {
+        get { userDriverDelegate.onScheduledUpdateFound }
+        set { userDriverDelegate.onScheduledUpdateFound = newValue }
+    }
 
     private init() {
         guard Self.isConfigured else {
@@ -34,7 +46,7 @@ final class SoftwareUpdater {
         }
         controller = SPUStandardUpdaterController(startingUpdater: true,
                                                   updaterDelegate: delegate,
-                                                  userDriverDelegate: nil)
+                                                  userDriverDelegate: userDriverDelegate)
     }
 
     /// Whether this build updates itself. False means the check-only flow is used.
@@ -60,6 +72,34 @@ final class SoftwareUpdater {
               let key = bundle.object(forInfoDictionaryKey: "SUPublicEDKey") as? String,
               !key.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
         return true
+    }
+
+    /// Sparkle calls the user driver delegate on the main thread.
+    private final class UserDriverDelegate: NSObject, SPUStandardUserDriverDelegate {
+        nonisolated(unsafe) var onScheduledUpdateFound: (@MainActor (String) -> Void)?
+
+        nonisolated var supportsGentleScheduledUpdateReminders: Bool { true }
+
+        /// Sparkle shows the update itself only when it gets focus (at launch); otherwise the app's own hint does.
+        nonisolated func standardUserDriverShouldHandleShowingScheduledUpdate(
+            _ update: SUAppcastItem, andInImmediateFocus immediateFocus: Bool
+        ) -> Bool {
+            immediateFocus
+        }
+
+        nonisolated func standardUserDriverWillHandleShowingUpdate(
+            _ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState
+        ) {
+            let version = update.displayVersionString
+            MainActor.assumeIsolated {
+                if handleShowingUpdate {
+                    // In menu-bar-only mode the app is not active; bring the dialog to the front.
+                    NSApp.activate()
+                } else {
+                    onScheduledUpdateFound?(version)
+                }
+            }
+        }
     }
 
     private final class Delegate: NSObject, SPUUpdaterDelegate {
