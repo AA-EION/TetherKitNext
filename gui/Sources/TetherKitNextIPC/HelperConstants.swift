@@ -121,4 +121,6 @@ public enum HelperConstants {
     /// 30 seconds because the slowest call is the DHCP configuration: the library waits up to 10 seconds for a
     /// lease, plus the USB handshake and interface creation, which leaves a 3x margin.
     public static let requestTimeout: TimeInterval = 30
+    /// Timeout of the version probe while the daemon has not been found: a running daemon answers it at once.
+    public static let probeTimeout: TimeInterval = 3
 }

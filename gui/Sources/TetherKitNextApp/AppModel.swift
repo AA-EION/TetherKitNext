@@ -267,9 +267,11 @@ final class AppModel {
     /// Probes the daemon's version and protocol revision. Returns false when this poll should stop: the daemon is
     /// unreachable or speaks another protocol revision.
     private func checkHelperVersion() async -> Bool {
+        let wasAvailable = helperAvailability.isAvailable
         do {
-            let (revision, version, build) =
-                HelperConstants.decodeVersion(try await client.helperVersion())
+            let reply = try await client.helperVersion(
+                timeout: wasAvailable ? HelperConstants.requestTimeout : HelperConstants.probeTimeout)
+            let (revision, version, build) = HelperConstants.decodeVersion(reply)
             guard revision == HelperConstants.protocolRevision else {
                 helperAvailability = .outdated(installed: revision,
                                                expected: HelperConstants.protocolRevision)
@@ -295,6 +297,10 @@ final class AppModel {
             // While the daemon restarts it is briefly unreachable. Keep what we had instead of flashing the setup
             // steps as if it were not registered.
             if isRestartingHelper { return false }
+            // Look the daemon up afresh next time (see HelperClient.resetConnection): otherwise a connection made
+            // before the user approved the daemon keeps failing until the app is relaunched. Only while it was
+            // not found, so a daemon that was working never has calls in flight on the dropped connection.
+            if !wasAvailable { client.resetConnection() }
             languageSyncedDaemon = nil
             helperAvailability = .missing(reason: error.localizedDescription)
             helperVersionMismatch = nil

@@ -70,6 +70,19 @@ final class HelperClient: @unchecked Sendable {
     private let connectionLock = NSLock()
     private var cachedConnection: NSXPCConnection?
 
+    /// Drops the cached connection so the next call looks the daemon up again.
+    ///
+    /// A connection made while the daemon was registered but not yet approved can be left neither replying nor
+    /// invalidated: launchd holds its messages for a job it may not start. Approving the daemon later does not
+    /// revive it, so a failed probe must not reuse it.
+    func resetConnection() {
+        let dropped = connectionLock.withLock { () -> NSXPCConnection? in
+            defer { cachedConnection = nil }
+            return cachedConnection
+        }
+        dropped?.invalidate()
+    }
+
     deinit {
         cachedConnection?.invalidate()
     }
@@ -123,6 +136,7 @@ final class HelperClient: @unchecked Sendable {
 
     /// Makes one call. `body` gets the proxy and the guard, issues the request and fulfills the result.
     private func invoke<T: Sendable>(
+        timeout: TimeInterval = HelperConstants.requestTimeout,
         _ body: @escaping (TetherKitNextHelperProtocol, ContinuationGuard<T>) -> Void
     ) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in
@@ -130,7 +144,7 @@ final class HelperClient: @unchecked Sendable {
             // A daemon that accepts a call but never replies (e.g. stuck behind a blocked SystemConfiguration lock)
             // would otherwise leave the continuation pending forever, and with it AppModel.isBusy and the polling
             // loop. The guard makes a late reply after the timeout harmless.
-            DispatchQueue.global().asyncAfter(deadline: .now() + HelperConstants.requestTimeout) {
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
                 guarded.resume(throwing: Failure.unreachable(L(.helperRequestTimedOut)))
             }
             let proxy = connection().remoteObjectProxyWithErrorHandler { error in
@@ -160,8 +174,11 @@ final class HelperClient: @unchecked Sendable {
 
     // MARK: - Probing (no authorization needed)
 
-    func helperVersion() async throws -> String {
-        try await invoke { proxy, guarded in
+    /// The availability probe. Callers pass `HelperConstants.probeTimeout` while the daemon is not found yet: it
+    /// is the cheapest call the daemon has, and while it waits the setup assistant cannot notice that the user
+    /// has just approved the daemon.
+    func helperVersion(timeout: TimeInterval = HelperConstants.requestTimeout) async throws -> String {
+        try await invoke(timeout: timeout) { proxy, guarded in
             proxy.helperVersion { guarded.resume(returning: $0) }
         }
     }
