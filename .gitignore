@@ -81,3 +81,6 @@ xcuserdata/
 
 # ---- Local agent settings ----
 .claude/settings.local.json
+
+# ---- Graphify (generated code graph; rebuild with `graphify extract . --code-only`) ----
+graphify-out/
