@@ -238,6 +238,20 @@ final class AppModel {
         windowDidDisappear()
     }
 
+    /// Whether the settings window of the simple layout is open (`SettingsWindowController`). It polls at the
+    /// foreground pace like the main window, and presents the app's alerts while it is open.
+    private(set) var isSettingsWindowOpen = false
+
+    func settingsWindowDidOpen() {
+        guard !isSettingsWindowOpen else { return }
+        isSettingsWindowOpen = true
+        Task { await refresh() }
+    }
+
+    func settingsWindowDidClose() {
+        isSettingsWindowOpen = false
+    }
+
     /// The menu bar panel opened: poll at the foreground pace and refresh at once.
     func menuPanelDidAppear() {
         guard !isMenuPanelVisible else { return }
@@ -251,7 +265,7 @@ final class AppModel {
 
     private var pollingContext: PollingPolicy.Context {
         PollingPolicy.Context(
-            windowVisible: isWindowVisible,
+            windowVisible: isWindowVisible || isSettingsWindowOpen,
             menuPanelVisible: isMenuPanelVisible,
             sessionActive: status.runState == .running || status.runState.isTransitional,
             menuBarShowsSpeed: UserDefaults.standard.object(forKey: PreferenceKey.menuBarShowsSpeed) as? Bool

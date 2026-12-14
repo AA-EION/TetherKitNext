@@ -5,13 +5,13 @@ import TetherKitNextUIModel
 /// The simple layout: a device chip, one round power button, a status line
 /// with live speed, and a gear for settings.
 ///
-/// What it leaves to the detailed view: charts, logs, MTU/MAC, the static-IP form, "route all traffic",
-/// interface names and the advanced tools. What it must still handle, because otherwise the simple view
-/// would be a dead end:
+/// What it leaves to the settings window ("All Settings…", the same pages as the detailed view, without leaving
+/// this layout): charts, logs, MTU/MAC, the static-IP form, "route all traffic", interface names and the advanced
+/// tools. What it must still handle, because otherwise the simple view would be a dead end:
 ///   * several devices (the chip becomes a picker),
 ///   * failures (plain-language headline + Dismiss),
-///   * local devices without DHCP (one-click session-only address, or a way
-///     to the detailed view when no address can be suggested),
+///   * local devices without DHCP (one-click session-only address, or the network settings when no address can
+///     be suggested),
 ///   * auto-connect holding back because the Mac is already online,
 ///   * a pending app update or background-component restart (dot on the gear),
 ///   * after an update, a one-line, dismissible support link (`SupportFooter`).
@@ -241,7 +241,9 @@ struct SimpleView: View {
             case .noAddress(_, nil):
                 VStack(spacing: Design.Spacing.tight) {
                     hint(L(.simpleNeedsAddress))
-                    Button(L(.simpleOpenFull)) { model.setInterfaceStyle(.full) }
+                    Button(L(.simpleOpenNetworkSettings)) {
+                        SettingsWindowController.show(model: model, pane: .network)
+                    }
                         .controlSize(.small)
                 }
             case .notConnected, .notConfigured, .internet, .localLink:
@@ -504,8 +506,8 @@ private struct TrafficSparkline: View {
     }
 }
 
-/// The gear's sheet: only what a simple-view user needs, plus a way to
-/// everything else.
+/// The gear's sheet: only what a simple-view user needs, plus "All Settings…", which opens the settings window
+/// (every page of the detailed layout, without leaving the simple one).
 struct SimpleSettingsSheet: View {
     @Bindable var model: AppModel
     let requestHelperUpdate: () -> Void
@@ -582,10 +584,10 @@ struct SimpleSettingsSheet: View {
             .formStyle(.grouped)
 
             HStack {
+                // More options, same layout: a settings window with every page of the detailed layout.
                 Button(L(.simpleAllSettings)) {
                     dismiss()
-                    UserDefaults.standard.set(Pane.settings.rawValue, forKey: PreferenceKey.selectedPane)
-                    model.setInterfaceStyle(.full)
+                    SettingsWindowController.show(model: model)
                 }
                 Spacer()
                 Button(L(.done)) { dismiss() }

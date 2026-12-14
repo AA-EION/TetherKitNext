@@ -326,6 +326,10 @@ enum UISnapshotRenderer {
                   content: { model in
                       AnyView(SimpleSettingsSheet(model: model, requestHelperUpdate: {}))
                   }),
+            Scene(id: "18b-simple-all-settings", flow: "simple", title: "All Settings… window",
+                  note: "Every page of the detailed layout as tabs, without leaving the simple layout.",
+                  kind: .panel, size: CGSize(width: 720, height: 640), state: running,
+                  content: { model in AnyView(SettingsWindowRoot(model: model)) }),
             simple("19-simple-after-update", "After an update",
                    "One dismissible support line, shown after every update.",
                    UISnapshotState(devices: [pixel], support: .afterUpdate(version: "1.3.0"))),

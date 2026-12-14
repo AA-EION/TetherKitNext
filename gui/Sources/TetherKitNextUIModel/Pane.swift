@@ -62,6 +62,16 @@ public enum Pane: String, CaseIterable, Identifiable, Hashable, Sendable {
         return [everyday, advanced, [.settings]].filter { !$0.isEmpty }
     }
 
+    /// The tabs of the settings window that the simple layout opens ("All Settings…"): every page of the detailed
+    /// sidebar except the overview (the simple window is the overview), with Settings first. Derived from
+    /// `sidebarSections`, so a page added to the detailed layout appears here too and both layouts offer the same
+    /// options without switching layouts.
+    public static func settingsWindowPanes(advancedToolsEnabled: Bool) -> [Pane] {
+        let pages = sidebarSections(advancedToolsEnabled: advancedToolsEnabled).flatMap { $0 }
+            .filter { $0 != .overview }
+        return pages.filter { $0 == .settings } + pages.filter { $0 != .settings }
+    }
+
     /// Resolves a persisted selection.
     ///
     /// Unknown or empty values (a renamed case, a fresh install) and advanced

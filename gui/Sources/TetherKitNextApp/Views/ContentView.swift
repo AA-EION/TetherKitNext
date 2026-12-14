@@ -50,41 +50,10 @@ struct ContentView: View {
                 storedPane = Pane.overview.rawValue
             }
         }
-        .alert(L(.alertOperationFailed),
-               isPresented: Binding(get: { model.alertMessage != nil },
-                                    set: { if !$0 { model.alertMessage = nil } })) {
-            Button(L(.ok)) { model.alertMessage = nil }
-        } message: {
-            Text(model.alertMessage ?? "")
-        }
-        .confirmationDialog(L(.confirmUninstallTitle), isPresented: $confirmingHelperUninstall) {
-            Button(L(.uninstall), role: .destructive) {
-                Task { await model.uninstallHelper() }
-            }
-            Button(L(.cancel), role: .cancel) {}
-        } message: {
-            Text(uninstallWarning)
-        }
-        .confirmationDialog(L(.confirmHelperUpdateTitle), isPresented: $confirmingHelperUpdate) {
-            Button(L(.updateHelperButton)) {
-                Task { await model.installHelper() }
-            }
-            Button(L(.cancel), role: .cancel) {}
-        } message: {
-            Text(L(.helperUpdateWhileRunningWarning))
-        }
-        .alert(L(.updateCheckTitle),
-               isPresented: Binding(get: { model.updateCheckResult != nil },
-                                    set: { if !$0 { model.updateCheckResult = nil } })) {
-            if case .updateAvailable(let release) = model.updateCheckResult {
-                Button(L(.openReleasePage)) { NSWorkspace.shared.open(release.pageURL) }
-                Button(L(.ok), role: .cancel) {}
-            } else {
-                Button(L(.ok), role: .cancel) {}
-            }
-        } message: {
-            Text(updateCheckDescription)
-        }
+        // While the settings window is open it presents these itself, so one alert never shows twice.
+        .appAlerts(model: model, isPresenter: !model.isSettingsWindowOpen)
+        .helperConfirmations(model: model, confirmingUninstall: $confirmingHelperUninstall,
+                             confirmingUpdate: $confirmingHelperUpdate)
     }
 
     // MARK: - Layout
@@ -139,8 +108,30 @@ struct ContentView: View {
         }
     }
 
-    @ViewBuilder
     private var detail: some View {
+        PaneContent(model: model, pane: pane, select: { pane = $0 },
+                    requestHelperUpdate: requestHelperUpdate,
+                    requestHelperUninstall: { confirmingHelperUninstall = true })
+    }
+
+    // MARK: - Actions
+
+    private func requestHelperUpdate() {
+        model.requestHelperUpdate { confirmingHelperUpdate = true }
+    }
+}
+
+/// One page of the app. The detailed layout's sidebar and the simple layout's settings window both render pages
+/// through this view, so the two layouts can never offer different options.
+struct PaneContent: View {
+    var model: AppModel
+    let pane: Pane
+    /// Moves to another page (the overview's network summary links to the network page).
+    let select: (Pane) -> Void
+    let requestHelperUpdate: () -> Void
+    let requestHelperUninstall: () -> Void
+
+    var body: some View {
         switch pane {
         case .overview:
             Page {
@@ -151,7 +142,7 @@ struct ContentView: View {
                 LinkKindCard(model: model)
                 EnvironmentWarningCard(environment: model.environment)
                 ThroughputCard(model: model)
-                NetworkSummaryCard(model: model) { pane = .network }
+                NetworkSummaryCard(model: model) { select(.network) }
                 SupportCard(model: model)
             }
             .animation(.smooth(duration: 0.25), value: model.supportAppearance)
@@ -168,18 +159,62 @@ struct ContentView: View {
         case .settings:
             SettingsPage(model: model,
                          requestHelperUpdate: requestHelperUpdate,
-                         requestHelperUninstall: { confirmingHelperUninstall = true })
+                         requestHelperUninstall: requestHelperUninstall)
         }
     }
+}
 
-    // MARK: - Actions & text
-
-    private func requestHelperUpdate() {
-        if model.status.runState == .running {
-            confirmingHelperUpdate = true
+extension AppModel {
+    /// Restarts the background component, asking first (`confirm`) while a session is running.
+    func requestHelperUpdate(confirm: () -> Void) {
+        if status.runState == .running {
+            confirm()
         } else {
-            Task { await model.installHelper() }
+            Task { await installHelper() }
         }
+    }
+}
+
+extension View {
+    /// The app-wide alerts: a failed operation and the result of a manual update check. Exactly one window may be
+    /// the presenter at a time (`isPresenter`), or both would show the same alert.
+    func appAlerts(model: AppModel, isPresenter: Bool) -> some View {
+        modifier(AppAlerts(model: model, isPresenter: isPresenter))
+    }
+
+    /// The confirmations for removing or restarting the background component.
+    func helperConfirmations(model: AppModel, confirmingUninstall: Binding<Bool>,
+                             confirmingUpdate: Binding<Bool>) -> some View {
+        modifier(HelperConfirmations(model: model, confirmingUninstall: confirmingUninstall,
+                                     confirmingUpdate: confirmingUpdate))
+    }
+}
+
+private struct AppAlerts: ViewModifier {
+    var model: AppModel
+    let isPresenter: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .alert(L(.alertOperationFailed),
+                   isPresented: Binding(get: { isPresenter && model.alertMessage != nil },
+                                        set: { if !$0 { model.alertMessage = nil } })) {
+                Button(L(.ok)) { model.alertMessage = nil }
+            } message: {
+                Text(model.alertMessage ?? "")
+            }
+            .alert(L(.updateCheckTitle),
+                   isPresented: Binding(get: { isPresenter && model.updateCheckResult != nil },
+                                        set: { if !$0 { model.updateCheckResult = nil } })) {
+                if case .updateAvailable(let release) = model.updateCheckResult {
+                    Button(L(.openReleasePage)) { NSWorkspace.shared.open(release.pageURL) }
+                    Button(L(.ok), role: .cancel) {}
+                } else {
+                    Button(L(.ok), role: .cancel) {}
+                }
+            } message: {
+                Text(updateCheckDescription)
+            }
     }
 
     private var updateCheckDescription: String {
@@ -195,6 +230,32 @@ struct ContentView: View {
         case nil:
             return ""
         }
+    }
+}
+
+private struct HelperConfirmations: ViewModifier {
+    var model: AppModel
+    @Binding var confirmingUninstall: Bool
+    @Binding var confirmingUpdate: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog(L(.confirmUninstallTitle), isPresented: $confirmingUninstall) {
+                Button(L(.uninstall), role: .destructive) {
+                    Task { await model.uninstallHelper() }
+                }
+                Button(L(.cancel), role: .cancel) {}
+            } message: {
+                Text(uninstallWarning)
+            }
+            .confirmationDialog(L(.confirmHelperUpdateTitle), isPresented: $confirmingUpdate) {
+                Button(L(.updateHelperButton)) {
+                    Task { await model.installHelper() }
+                }
+                Button(L(.cancel), role: .cancel) {}
+            } message: {
+                Text(L(.helperUpdateWhileRunningWarning))
+            }
     }
 
     private var uninstallWarning: String {

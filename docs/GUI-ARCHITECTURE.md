@@ -192,6 +192,7 @@ Switching languages in `AppModel.applyLanguage` updates three places atomically:
 ### 4.9b Layouts and auto-connect (`SimpleView.swift`, `LayoutViews.swift`, `AutoConnectPolicy.swift`)
 
 - `AppModel.interfaceStyle` (`InterfaceStylePreference`, UIModel) selects the window content: setup assistant → (new installs) `LayoutChooserView` with Simple preselected → `SimpleView` or the sidebar layout. Updated installs are migrated to `.full` and get `LayoutAnnouncementSheet` once.
+- More options never mean another layout: the simple view's gear sheet holds the everyday settings, and **All Settings…** opens `SettingsWindowController`, a separate window whose tabs are every page of the detailed sidebar except the overview (`Pane.settingsWindowPanes`, unit-tested for parity). Both layouts render pages through the same `PaneContent` view, and the app's alerts and helper confirmations are shared modifiers (`appAlerts`, `helperConfirmations`); while the settings window is open it presents the alerts and polls at the foreground pace. It is released on close, like the main window's tree.
 - `LayoutPreview` draws both layouts with shapes (follows dark mode and accent color, no per-language screenshots).
 - `MainWindowController.applyLayout(compact:animate:)` makes the simple window fixed-size and restores the detailed frame (persisted as `MainWindowFullFrame`).
 - Auto-connect: `NetworkPathWatcher` (NWPathMonitor, Wi-Fi/Ethernet only, `feth*` excluded) feeds `AutoConnectPolicy`, evaluated after every poll. See AGENTS.md pitfall 49.

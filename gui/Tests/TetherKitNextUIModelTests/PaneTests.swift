@@ -49,4 +49,17 @@ final class PaneTests: XCTestCase {
         XCTAssertEqual(Pane.allCases.map(\.rawValue),
                        ["overview", "device", "network", "activity", "interfaces", "settings"])
     }
+
+    /// The simple layout's settings window must offer exactly what the detailed sidebar offers (minus the overview).
+    func testSettingsWindowHasParityWithTheDetailedSidebar() {
+        for advanced in [false, true] {
+            let sidebar = Set(Pane.sidebarSections(advancedToolsEnabled: advanced).flatMap { $0 })
+            let window = Pane.settingsWindowPanes(advancedToolsEnabled: advanced)
+            XCTAssertEqual(Set(window), sidebar.subtracting([.overview]))
+            XCTAssertEqual(window.count, Set(window).count, "no page twice")
+            XCTAssertEqual(window.first, .settings)
+        }
+        XCTAssertFalse(Pane.settingsWindowPanes(advancedToolsEnabled: false).contains(.interfaces))
+        XCTAssertTrue(Pane.settingsWindowPanes(advancedToolsEnabled: true).contains(.interfaces))
+    }
 }
