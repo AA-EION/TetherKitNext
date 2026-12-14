@@ -41,6 +41,12 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case donationExplanation
     case donateViaPayPal
     case copyPayPalEmail
+    case supportTitle
+    case supportBody
+    case supportUpdatedTitle
+    case supportUpdatedBody
+    case supportFooter
+    case supportHide
     case licensesTitle
     case licensesDone
     case licensesTabNotices
@@ -368,6 +374,12 @@ extension L10nKey {
         case .donationExplanation: return "Issen Software Group is managed solely by me, and for now, software development depends on donations to stay alive. After Issen Software Group reaches certain sustainability and income goals, the free apps will stop asking for donations."
         case .donateViaPayPal: return "Donate via PayPal"
         case .copyPayPalEmail: return "Copy PayPal Email (juanesgtgt2@gmail.com)"
+        case .supportTitle: return "Find TetherKitNext useful?"
+        case .supportBody: return "It's free and made by one person. A small donation helps keep it going."
+        case .supportUpdatedTitle: return "Updated to TetherKitNext %@"
+        case .supportUpdatedBody: return "Thanks for updating. If the app is useful to you, a small donation helps fund the next release."
+        case .supportFooter: return "Updated to %@ · Support development"
+        case .supportHide: return "Hide until the next feature update"
         case .licensesTitle: return "Open Source Licenses"
         case .licensesDone: return "Done"
         case .licensesTabNotices: return "Notices"
@@ -682,6 +694,12 @@ extension L10nKey {
         case .donationExplanation: return "Issen Software Group está gestionado únicamente por mí y, por ahora, el software depende de donaciones para mantener el desarrollo activo. Cuando Issen Software Group alcance ciertos objetivos e ingresos, las aplicaciones gratuitas dejarán de pedir donaciones."
         case .donateViaPayPal: return "Donar con PayPal"
         case .copyPayPalEmail: return "Copiar correo de PayPal (juanesgtgt2@gmail.com)"
+        case .supportTitle: return "¿Te resulta útil TetherKitNext?"
+        case .supportBody: return "Es gratis y lo hace una sola persona. Una pequeña donación ayuda a mantenerlo."
+        case .supportUpdatedTitle: return "Actualizado a TetherKitNext %@"
+        case .supportUpdatedBody: return "Gracias por actualizar. Si la app te resulta útil, una pequeña donación ayuda a financiar la próxima versión."
+        case .supportFooter: return "Actualizado a %@ · Apoyar el desarrollo"
+        case .supportHide: return "Ocultar hasta la próxima actualización con novedades"
         case .licensesTitle: return "Licencias de código abierto"
         case .licensesDone: return "Listo"
         case .licensesTabNotices: return "Avisos"
@@ -996,6 +1014,12 @@ extension L10nKey {
         case .donationExplanation: return "Issen Software Group 仅由我一人管理，目前软件依赖赞助来维持开发。在 Issen Software Group 达成特定目标和收入后，免费应用将不再请求赞助。"
         case .donateViaPayPal: return "通过 PayPal 赞助"
         case .copyPayPalEmail: return "复制 PayPal 邮箱 (juanesgtgt2@gmail.com)"
+        case .supportTitle: return "觉得 TetherKitNext 有用吗？"
+        case .supportBody: return "它是免费的，由一个人开发。一笔小额赞助可以帮助它持续下去。"
+        case .supportUpdatedTitle: return "已更新到 TetherKitNext %@"
+        case .supportUpdatedBody: return "感谢更新。如果这个应用对你有用，一笔小额赞助可以支持下一个版本的开发。"
+        case .supportFooter: return "已更新到 %@ · 支持开发"
+        case .supportHide: return "隐藏，直到下一次功能更新"
         case .licensesTitle: return "开源许可证"
         case .licensesDone: return "完成"
         case .licensesTabNotices: return "声明"
@@ -1310,6 +1334,12 @@ extension L10nKey {
         case .donationExplanation: return "Issen Software Group は私一人で運営されており、現時点では開発を継続するために寄付に依存しています。Issen Software Group が一定の目標と収入を達成した後は、無料アプリでの寄付のお願いを終了します。"
         case .donateViaPayPal: return "PayPal で寄付"
         case .copyPayPalEmail: return "PayPal メールをコピー (juanesgtgt2@gmail.com)"
+        case .supportTitle: return "TetherKitNext は役に立っていますか？"
+        case .supportBody: return "無料で、一人で開発しています。少額の寄付が開発の継続を支えます。"
+        case .supportUpdatedTitle: return "TetherKitNext %@ にアップデートしました"
+        case .supportUpdatedBody: return "アップデートありがとうございます。アプリが役に立っているなら、少額の寄付が次のリリースを支えます。"
+        case .supportFooter: return "%@ にアップデート · 開発を支援"
+        case .supportHide: return "次の機能アップデートまで非表示"
         case .licensesTitle: return "オープンソースライセンス"
         case .licensesDone: return "完了"
         case .licensesTabNotices: return "通知"
@@ -1624,6 +1654,12 @@ extension L10nKey {
         case .donationExplanation: return "Issen Software Group wird allein von mir betrieben, und derzeit ist die Software auf Spenden angewiesen, um die Entwicklung am Leben zu erhalten. Sobald Issen Software Group bestimmte Ziele und Einnahmen erreicht hat, werden die kostenlosen Apps nicht mehr um Spenden bitten."
         case .donateViaPayPal: return "Mit PayPal spenden"
         case .copyPayPalEmail: return "PayPal-E-Mail kopieren (juanesgtgt2@gmail.com)"
+        case .supportTitle: return "Ist TetherKitNext für Sie nützlich?"
+        case .supportBody: return "Die App ist kostenlos und wird von einer Person entwickelt. Eine kleine Spende hilft, sie weiterzuführen."
+        case .supportUpdatedTitle: return "Auf TetherKitNext %@ aktualisiert"
+        case .supportUpdatedBody: return "Danke fürs Aktualisieren. Wenn Ihnen die App nützt, hilft eine kleine Spende, die nächste Version zu finanzieren."
+        case .supportFooter: return "Auf %@ aktualisiert · Entwicklung unterstützen"
+        case .supportHide: return "Bis zum nächsten Funktionsupdate ausblenden"
         case .licensesTitle: return "Open-Source-Lizenzen"
         case .licensesDone: return "Fertig"
         case .licensesTabNotices: return "Hinweise"
@@ -1938,6 +1974,12 @@ extension L10nKey {
         case .donationExplanation: return "Issen Software Group은 저 혼자 운영하고 있으며, 현재는 개발을 지속하기 위해 후원에 의존하고 있습니다. Issen Software Group이 특정 목표와 수익을 달성한 후에는 무료 앱에서 더 이상 후원을 요청하지 않을 것입니다."
         case .donateViaPayPal: return "PayPal로 후원하기"
         case .copyPayPalEmail: return "PayPal 이메일 복사 (juanesgtgt2@gmail.com)"
+        case .supportTitle: return "TetherKitNext가 유용한가요?"
+        case .supportBody: return "무료이며 한 사람이 개발합니다. 작은 후원이 개발을 이어 가는 데 도움이 됩니다."
+        case .supportUpdatedTitle: return "TetherKitNext %@(으)로 업데이트됨"
+        case .supportUpdatedBody: return "업데이트해 주셔서 감사합니다. 앱이 유용하다면 작은 후원이 다음 릴리스 개발에 도움이 됩니다."
+        case .supportFooter: return "%@(으)로 업데이트됨 · 개발 지원"
+        case .supportHide: return "다음 기능 업데이트까지 숨기기"
         case .licensesTitle: return "오픈 소스 라이선스"
         case .licensesDone: return "완료"
         case .licensesTabNotices: return "고지 사항"

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import SwiftUI
@@ -178,7 +179,8 @@ final class AppModel {
         guard pollingTask == nil else { return }
         // First: whether this install existed before layouts must be measured before anything below writes a
         // preference (language, window frame, updater state).
-        decideInterfaceStyle()
+        let existingInstall = decideInterfaceStyle()
+        recordLaunchForSupportPrompt(existingInstall: existingInstall)
         networkWatcher.start()
         restoreLanguagePreference()
         restoreNetworkConfiguration()
@@ -387,6 +389,10 @@ final class AppModel {
             lastFailure = SessionFailure(message: fresh.fatalMessage)
         } else if fresh.runState == .running {
             lastFailure = nil
+        }
+
+        if fresh.runState == .running, !supportPrompt.hasConnected {
+            updateSupportPrompt { $0.connected() }
         }
 
         if fresh.runState == .running, sessionStartedAt == nil {
@@ -639,13 +645,15 @@ final class AppModel {
     private(set) var interfaceStyleAnnouncementPending = false
     @ObservationIgnored private let interfaceStylePreference = InterfaceStylePreference()
 
-    private func decideInterfaceStyle() {
+    /// Returns whether the app had preferences before this launch (an install that was used before).
+    private func decideInterfaceStyle() -> Bool {
         let hadPreferences = Bundle.main.bundleIdentifier
             .flatMap { UserDefaults.standard.persistentDomain(forName: $0) }
             .map { !$0.isEmpty } ?? false
         interfaceStylePreference.migrateIfNeeded(hadPreferencesBefore: hadPreferences)
         interfaceStyle = interfaceStylePreference.style
         interfaceStyleAnnouncementPending = interfaceStylePreference.announcementPending
+        return hadPreferences
     }
 
     func setInterfaceStyle(_ style: InterfaceStyle) {
@@ -657,6 +665,35 @@ final class AppModel {
     func dismissInterfaceStyleAnnouncement() {
         interfaceStylePreference.announcementPending = false
         interfaceStyleAnnouncementPending = false
+    }
+
+    // MARK: - Support card
+
+    /// The small, dismissible "support development" card (rules in `SupportPrompt`).
+    private(set) var supportAppearance: SupportPrompt.Appearance = .hidden
+    @ObservationIgnored private var supportPrompt = SupportPrompt()
+    @ObservationIgnored private let supportPromptStore = SupportPromptStore()
+
+    private func recordLaunchForSupportPrompt(existingInstall: Bool) {
+        supportPrompt = supportPromptStore.load()
+        updateSupportPrompt { $0.launched(version: UpdateChecker.currentVersion, existingInstall: existingInstall) }
+    }
+
+    private func updateSupportPrompt(_ change: (inout SupportPrompt) -> Void) {
+        change(&supportPrompt)
+        supportPromptStore.save(supportPrompt)
+        supportAppearance = supportPrompt.appearance(currentVersion: UpdateChecker.currentVersion)
+    }
+
+    /// The card's ✕: hidden until the next feature release.
+    func dismissSupportPrompt() {
+        updateSupportPrompt { $0.dismiss(currentVersion: UpdateChecker.currentVersion) }
+    }
+
+    /// Opens the donation page. From the card, this also puts the card away for this release.
+    func openDonationPage(fromCard: Bool = false) {
+        NSWorkspace.shared.open(Vendor.donationURL)
+        if fromCard { dismissSupportPrompt() }
     }
 
     // MARK: - Auto-connect
@@ -1028,6 +1065,7 @@ struct UISnapshotState {
     var autoConnectEnabled = false
     var autoConnectWaiting = false
     var updateVersion: String?
+    var support: SupportPrompt.Appearance = .hidden
     var logs: [LogEntry] = []
     var connectedFor: TimeInterval = 0
     var environment: EnvironmentReport?
@@ -1050,6 +1088,7 @@ extension AppModel {
             UpdateChecker.Release(version: $0,
                                   pageURL: URL(string: "https://github.com/AA-EION/TetherKitNext/releases")!)
         }
+        supportAppearance = state.support
         logs = state.logs
         environment = state.environment
         sessionStartedAt = state.status.runState == .running

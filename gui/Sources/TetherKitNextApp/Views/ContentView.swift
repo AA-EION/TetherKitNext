@@ -152,7 +152,9 @@ struct ContentView: View {
                 EnvironmentWarningCard(environment: model.environment)
                 ThroughputCard(model: model)
                 NetworkSummaryCard(model: model) { pane = .network }
+                SupportCard(model: model)
             }
+            .animation(.smooth(duration: 0.25), value: model.supportAppearance)
         case .device:
             Page { DeviceCard(model: model) }
         case .network:

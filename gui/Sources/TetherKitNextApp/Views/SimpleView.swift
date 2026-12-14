@@ -13,7 +13,8 @@ import TetherKitNextUIModel
 ///   * local devices without DHCP (one-click session-only address, or a way
 ///     to the detailed view when no address can be suggested),
 ///   * auto-connect holding back because the Mac is already online,
-///   * a pending app update or background-component restart (dot on the gear).
+///   * a pending app update or background-component restart (dot on the gear),
+///   * after a feature update, a one-line, dismissible support link (`SupportFooter`).
 struct SimpleView: View {
     @Bindable var model: AppModel
     let requestHelperUpdate: () -> Void
@@ -38,6 +39,15 @@ struct SimpleView: View {
         .padding(.bottom, Design.Spacing.large)
         .frame(width: Self.windowSize.width, height: Self.windowSize.height)
         .overlay(alignment: .topTrailing) { gearButton }
+        .overlay(alignment: .bottom) {
+            // Below the centered group's minimum spacing, so it never covers the status; a failure banner is
+            // taller, so the line waits until it is dismissed.
+            if model.lastFailure == nil {
+                SupportFooter(model: model)
+                    .padding(.bottom, Design.Spacing.small)
+            }
+        }
+        .animation(.smooth(duration: 0.25), value: model.supportAppearance)
         .sheet(isPresented: $showingSettings) {
             SimpleSettingsSheet(model: model, requestHelperUpdate: requestHelperUpdate)
         }
@@ -375,6 +385,12 @@ struct SimpleSettingsSheet: View {
                             Text(L(.helperVersionMismatch, mismatch.installed, mismatch.expected))
                         }
                     }
+                }
+                Section {
+                    Button { model.openDonationPage() } label: {
+                        Label(L(.donationTitle), systemImage: "heart")
+                    }
+                    .buttonStyle(.link)
                 }
                 Section(L(.settingsUpdatesSection)) {
                     LabeledContent {

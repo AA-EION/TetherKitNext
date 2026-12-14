@@ -279,6 +279,9 @@ enum UISnapshotRenderer {
         var ready = UISnapshotState()
         ready.devices = [pixel]
 
+        var supported = ready
+        supported.support = .standing
+
         return [
             // Shared start
             Scene(id: "01-setup", flow: "start", title: "Setup assistant",
@@ -322,6 +325,9 @@ enum UISnapshotRenderer {
                   content: { model in
                       AnyView(SimpleSettingsSheet(model: model, requestHelperUpdate: {}))
                   }),
+            simple("19-simple-after-update", "After a feature update",
+                   "One dismissible support line; only after an update to a new feature release.",
+                   UISnapshotState(devices: [pixel], support: .afterUpdate(version: "1.3.0"))),
 
             // Detailed
             Scene(id: "20-announcement", flow: "detailed", title: "Announcement (updated installs)",
@@ -338,6 +344,10 @@ enum UISnapshotRenderer {
                      "Explains a link without internet and offers a session-only address.", local),
             detailed("25-detailed-failure", "Overview: connection ended",
                      "Failure banner with Dismiss.", failed),
+            detailed("25-detailed-support", "Overview: support card",
+                     "Small card at the bottom once the app has connected; the ✕ hides it until the next "
+                         + "feature release.",
+                     supported),
             detailed("26-detailed-device", "Device page", "Device choice and advanced options.",
                      pane: .device, running),
             detailed("27-detailed-network", "Network page", "DHCP or static IP, DNS, route all traffic.",

@@ -195,6 +195,7 @@ Switching languages in `AppModel.applyLanguage` updates three places atomically:
 - `LayoutPreview` draws both layouts with shapes (follows dark mode and accent color, no per-language screenshots).
 - `MainWindowController.applyLayout(compact:animate:)` makes the simple window fixed-size and restores the detailed frame (persisted as `MainWindowFullFrame`).
 - Auto-connect: `NetworkPathWatcher` (NWPathMonitor, Wi-Fi/Ethernet only, `feth*` excluded) feeds `AutoConnectPolicy`, evaluated after every poll. See AGENTS.md pitfall 49.
+- Support card (`SupportCard.swift`, `SupportPrompt` in UIModel): a dismissible card at the bottom of the overview, and in the simple layout a one-line link after a feature update. See AGENTS.md pitfall 53.
 
 ### 4.10 Updates (`SoftwareUpdater.swift`, `UpdateChecker.swift`)
 
