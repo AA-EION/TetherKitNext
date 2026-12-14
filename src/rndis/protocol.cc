@@ -34,7 +34,8 @@ std::string_view MessageTypeName(std::uint32_t message_type) noexcept {
       return "RNDIS_MSG_BUS";
   }
 
-  // CONDIS (connection-oriented) message family: not supported by this project, but must be reportable explicitly.
+  // CONDIS (connection-oriented) message family: not supported by this project, but must be
+  // reportable explicitly.
   switch (static_cast<CondisMessageType>(message_type & ~kMessageCompletionFlag)) {
     case CondisMessageType::kCreateVc:
       return "RNDIS_MSG_MP_CREATE_VC";

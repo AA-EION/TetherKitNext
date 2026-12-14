@@ -1,4 +1,4 @@
-# tk_core -- data-path bridge and runtime orchestration
+# tk_core: data-path bridge and runtime orchestration
 #
 # Connects tk_usb's RNDIS data channel to tk_net's link backend and manages the data-path threads.
 # It is the only layer that depends on all three of the usb / net / rndis modules.

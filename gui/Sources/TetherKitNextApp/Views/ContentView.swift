@@ -1,90 +1,59 @@
 import AppKit
 import SwiftUI
 import TetherKitNextIPC
-
-/// Sidebar destinations.
-///
-/// The old single dashboard crammed five cards into one screen under a hard
-/// "fits in 700 pt" budget. Splitting by task — look at the connection, pick a
-/// device, set up addressing, read logs, manage the app — gives each page room
-/// and makes the window resizable without layout gymnastics.
-enum Pane: String, CaseIterable, Identifiable, Hashable {
-    case overview, device, network, activity, settings
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .overview: return L(.paneOverview)
-        case .device: return L(.paneDevice)
-        case .network: return L(.paneNetwork)
-        case .activity: return L(.paneActivity)
-        case .settings: return L(.paneSettings)
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .overview: return "gauge.with.dots.needle.67percent"
-        case .device: return "cable.connector"
-        case .network: return "network"
-        case .activity: return "list.bullet.rectangle"
-        case .settings: return "gearshape"
-        }
-    }
-}
+import TetherKitNextUIModel
 
 struct ContentView: View {
     @Bindable var model: AppModel
 
-    @SceneStorage("selectedPane") private var pane: Pane = .overview
+    // @AppStorage rather than @SceneStorage: the window is an AppKit-owned
+    // NSWindow (MainWindowController), which has no SwiftUI scene to store in.
+    @AppStorage(PreferenceKey.selectedPane) private var storedPane = Pane.overview.rawValue
+    @AppStorage(PreferenceKey.advancedToolsEnabled) private var advancedToolsEnabled = false
     @State private var confirmingHelperUninstall = false
     @State private var confirmingHelperUpdate = false
 
+    /// The selected page. Resolution drops stale values (renamed pages, an
+    /// advanced page after advanced tools were turned off) to the overview.
+    private var pane: Pane {
+        get { Pane.resolveStored(storedPane, advancedToolsEnabled: advancedToolsEnabled) }
+        nonmutating set { storedPane = newValue.rawValue }
+    }
+
     var body: some View {
         Group {
-            if model.helperAvailability.isAvailable {
-                mainSplit
-            } else {
+            // Setup assistant first; the layout is chosen only once the app works.
+            if !model.helperAvailability.isAvailable {
                 OnboardingView(model: model)
+            } else if let style = model.interfaceStyle {
+                switch style {
+                case .simple:
+                    SimpleView(model: model, requestHelperUpdate: requestHelperUpdate)
+                case .full:
+                    mainSplit
+                        .sheet(isPresented: Binding(
+                            get: { model.interfaceStyleAnnouncementPending },
+                            set: { if !$0 { model.dismissInterfaceStyleAnnouncement() } })) {
+                            LayoutAnnouncementSheet(model: model)
+                        }
+                }
+            } else {
+                LayoutChooserView(model: model)
             }
         }
         .animation(.smooth(duration: 0.25), value: model.helperAvailability)
-        .alert(L(.alertOperationFailed),
-               isPresented: Binding(get: { model.alertMessage != nil },
-                                    set: { if !$0 { model.alertMessage = nil } })) {
-            Button(L(.ok)) { model.alertMessage = nil }
-        } message: {
-            Text(model.alertMessage ?? "")
-        }
-        .confirmationDialog(L(.confirmUninstallTitle), isPresented: $confirmingHelperUninstall) {
-            Button(L(.uninstall), role: .destructive) {
-                Task { await model.uninstallHelper() }
+        .animation(.smooth(duration: 0.25), value: model.interfaceStyle)
+        .onChange(of: advancedToolsEnabled) { _, enabled in
+            // Forget an advanced page once the section is hidden, so turning it back on later
+            // does not jump straight to it.
+            if !enabled, Pane(rawValue: storedPane)?.isAdvanced == true {
+                storedPane = Pane.overview.rawValue
             }
-            Button(L(.cancel), role: .cancel) {}
-        } message: {
-            Text(uninstallWarning)
         }
-        .confirmationDialog(L(.confirmHelperUpdateTitle), isPresented: $confirmingHelperUpdate) {
-            Button(L(.updateHelperButton)) {
-                Task { await model.installHelper() }
-            }
-            Button(L(.cancel), role: .cancel) {}
-        } message: {
-            Text(L(.helperUpdateWhileRunningWarning))
-        }
-        .alert(L(.updateCheckTitle),
-               isPresented: Binding(get: { model.updateCheckResult != nil },
-                                    set: { if !$0 { model.updateCheckResult = nil } })) {
-            if case .updateAvailable(let release) = model.updateCheckResult {
-                Button(L(.openReleasePage)) { NSWorkspace.shared.open(release.pageURL) }
-                Button(L(.ok), role: .cancel) {}
-            } else {
-                Button(L(.ok), role: .cancel) {}
-            }
-        } message: {
-            Text(updateCheckDescription)
-        }
+        // While the settings window is open it presents these itself, so one alert never shows twice.
+        .appAlerts(model: model, isPresenter: !model.isSettingsWindowOpen)
+        .helperConfirmations(model: model, confirmingUninstall: $confirmingHelperUninstall,
+                             confirmingUpdate: $confirmingHelperUpdate)
     }
 
     // MARK: - Layout
@@ -92,13 +61,17 @@ struct ContentView: View {
     private var mainSplit: some View {
         NavigationSplitView {
             List(selection: Binding<Pane?>(get: { pane }, set: { pane = $0 ?? .overview })) {
-                Section {
-                    ForEach([Pane.overview, .device, .network, .activity]) { item in
-                        sidebarRow(item)
+                ForEach(Pane.sidebarSections(advancedToolsEnabled: advancedToolsEnabled),
+                        id: \.self) { section in
+                    if section.contains(where: \.isAdvanced) {
+                        Section(L(.sidebarAdvancedSection)) {
+                            ForEach(section) { item in sidebarRow(item) }
+                        }
+                    } else {
+                        Section {
+                            ForEach(section) { item in sidebarRow(item) }
+                        }
                     }
-                }
-                Section {
-                    sidebarRow(.settings)
                 }
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
@@ -135,8 +108,30 @@ struct ContentView: View {
         }
     }
 
-    @ViewBuilder
     private var detail: some View {
+        PaneContent(model: model, pane: pane, select: { pane = $0 },
+                    requestHelperUpdate: requestHelperUpdate,
+                    requestHelperUninstall: { confirmingHelperUninstall = true })
+    }
+
+    // MARK: - Actions
+
+    private func requestHelperUpdate() {
+        model.requestHelperUpdate { confirmingHelperUpdate = true }
+    }
+}
+
+/// One page of the app. The detailed layout's sidebar and the simple layout's settings window both render pages
+/// through this view, so the two layouts can never offer different options.
+struct PaneContent: View {
+    var model: AppModel
+    let pane: Pane
+    /// Moves to another page (the overview's network summary links to the network page).
+    let select: (Pane) -> Void
+    let requestHelperUpdate: () -> Void
+    let requestHelperUninstall: () -> Void
+
+    var body: some View {
         switch pane {
         case .overview:
             Page {
@@ -144,10 +139,13 @@ struct ContentView: View {
                     HelperMismatchBanner(mismatch: mismatch) { requestHelperUpdate() }
                 }
                 StatusHeroCard(model: model)
+                LinkKindCard(model: model)
                 EnvironmentWarningCard(environment: model.environment)
                 ThroughputCard(model: model)
-                NetworkSummaryCard(model: model) { pane = .network }
+                NetworkSummaryCard(model: model) { select(.network) }
+                SupportCard(model: model)
             }
+            .animation(.smooth(duration: 0.25), value: model.supportAppearance)
         case .device:
             Page { DeviceCard(model: model) }
         case .network:
@@ -156,21 +154,67 @@ struct ContentView: View {
             LogCard(model: model)
                 .padding(Design.Spacing.medium)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        case .interfaces:
+            InterfacesPage()
         case .settings:
             SettingsPage(model: model,
                          requestHelperUpdate: requestHelperUpdate,
-                         requestHelperUninstall: { confirmingHelperUninstall = true })
+                         requestHelperUninstall: requestHelperUninstall)
         }
     }
+}
 
-    // MARK: - Actions & text
-
-    private func requestHelperUpdate() {
-        if model.status.runState == .running {
-            confirmingHelperUpdate = true
+extension AppModel {
+    /// Restarts the background component, asking first (`confirm`) while a session is running.
+    func requestHelperUpdate(confirm: () -> Void) {
+        if status.runState == .running {
+            confirm()
         } else {
-            Task { await model.installHelper() }
+            Task { await installHelper() }
         }
+    }
+}
+
+extension View {
+    /// The app-wide alerts: a failed operation and the result of a manual update check. Exactly one window may be
+    /// the presenter at a time (`isPresenter`), or both would show the same alert.
+    func appAlerts(model: AppModel, isPresenter: Bool) -> some View {
+        modifier(AppAlerts(model: model, isPresenter: isPresenter))
+    }
+
+    /// The confirmations for removing or restarting the background component.
+    func helperConfirmations(model: AppModel, confirmingUninstall: Binding<Bool>,
+                             confirmingUpdate: Binding<Bool>) -> some View {
+        modifier(HelperConfirmations(model: model, confirmingUninstall: confirmingUninstall,
+                                     confirmingUpdate: confirmingUpdate))
+    }
+}
+
+private struct AppAlerts: ViewModifier {
+    var model: AppModel
+    let isPresenter: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .alert(L(.alertOperationFailed),
+                   isPresented: Binding(get: { isPresenter && model.alertMessage != nil },
+                                        set: { if !$0 { model.alertMessage = nil } })) {
+                Button(L(.ok)) { model.alertMessage = nil }
+            } message: {
+                Text(model.alertMessage ?? "")
+            }
+            .alert(L(.updateCheckTitle),
+                   isPresented: Binding(get: { isPresenter && model.updateCheckResult != nil },
+                                        set: { if !$0 { model.updateCheckResult = nil } })) {
+                if case .updateAvailable(let release) = model.updateCheckResult {
+                    Button(L(.openReleasePage)) { NSWorkspace.shared.open(release.pageURL) }
+                    Button(L(.ok), role: .cancel) {}
+                } else {
+                    Button(L(.ok), role: .cancel) {}
+                }
+            } message: {
+                Text(updateCheckDescription)
+            }
     }
 
     private var updateCheckDescription: String {
@@ -186,6 +230,32 @@ struct ContentView: View {
         case nil:
             return ""
         }
+    }
+}
+
+private struct HelperConfirmations: ViewModifier {
+    var model: AppModel
+    @Binding var confirmingUninstall: Bool
+    @Binding var confirmingUpdate: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog(L(.confirmUninstallTitle), isPresented: $confirmingUninstall) {
+                Button(L(.uninstall), role: .destructive) {
+                    Task { await model.uninstallHelper() }
+                }
+                Button(L(.cancel), role: .cancel) {}
+            } message: {
+                Text(uninstallWarning)
+            }
+            .confirmationDialog(L(.confirmHelperUpdateTitle), isPresented: $confirmingUpdate) {
+                Button(L(.updateHelperButton)) {
+                    Task { await model.installHelper() }
+                }
+                Button(L(.cancel), role: .cancel) {}
+            } message: {
+                Text(L(.helperUpdateWhileRunningWarning))
+            }
     }
 
     private var uninstallWarning: String {
@@ -216,6 +286,9 @@ struct Page<Content: View>: View {
 /// Connect / Disconnect — the one primary action, always in the toolbar.
 struct ConnectButton: View {
     @Bindable var model: AppModel
+    /// ⌘↩ belongs to one instance per window: the toolbar's. The copy in the
+    /// status card passes false so the shortcut is not registered twice.
+    var hasKeyboardShortcut = true
 
     var body: some View {
         let isRunning = model.status.runState == .running
@@ -244,7 +317,7 @@ struct ConnectButton: View {
         .tint(isRunning ? .red : .accentColor)
         .disabled(model.isBusy || isTransitional || (!isRunning && model.devices.isEmpty))
         .help(model.devices.isEmpty && !isRunning ? L(.connectDisabledHint) : "")
-        .keyboardShortcut(.return, modifiers: .command)
+        .keyboardShortcut(hasKeyboardShortcut ? KeyboardShortcut(.return, modifiers: .command) : nil)
     }
 }
 
@@ -258,7 +331,7 @@ private struct SidebarStatus: View {
                 .fill(Design.accent(for: model.status.runState))
                 .frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 1) {
-                Text(Design.statusLabel(for: model.status))
+                Text(model.statusLabel)
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
                 if model.status.runState == .running {

@@ -4,28 +4,29 @@ import TetherKitNextIPC
 
 /// Connectivity method configuration: DHCP or static IP.
 ///
-/// * Why the "currently in effect" column exists separately *
-///   It shows the state **read back from the system**, not the value we applied. The two may differ --
-///   the most typical is DNS in static mode: IPConfiguration publishes DNS only in DHCP mode,
-///   and in static mode all we can do is best-effort add a key, and whether the system adopts it depends on IPMonitor.
-///   Rather than promise the user a result that may not hold, it is better to lay out the real state.
+/// The "currently in effect" column is separate because it shows the state read back from the system, not the
+/// value we applied, and the two may differ. The typical case is DNS in static mode: IPConfiguration
+/// publishes DNS only in DHCP mode, so we can only add a key on a best-effort basis, and whether the system
+/// adopts it depends on IPMonitor. Showing the real state beats promising a result that may not hold.
 ///
-/// The height of this card directly determines whether the left column fits on one screen (the tallest state is "static form + currently in effect"
-/// both expanded), so the input cells and readback values are all arranged in two columns, and long explanations all go into hover tooltips.
+/// The height of this card decides whether the left column fits on one screen (the tallest state is "static
+/// form + currently in effect" both expanded), so input cells and readback values are arranged in two columns
+/// and long explanations go into hover tooltips.
 struct NetworkCard: View {
     @Bindable var model: AppModel
 
-    /// Disable the whole block when the NIC has not been created yet -- there is no NIC to configure, and letting the user fill in and then report an error is the worst order.
+    /// Before a session there is no interface to apply to, but the settings stay editable: they are saved as they
+    /// change and applied automatically on connect, so only Apply/Clear wait for it.
     private var interfaceReady: Bool { !model.status.systemInterface.isEmpty }
 
     private var canAddDNS: Bool {
-        // The upper limit matches the C ABI's TK_DNS_MAX; extra ones would be dropped, so it is better simply not to let them be added.
+        // The upper limit matches the C ABI's TK_DNS_MAX; extra entries would be dropped, so do not let them be added.
         model.networkConfiguration.dnsServers.count < 4
     }
 
-    /// The hover explanation of static DNS. It is information at the "when you need to care" level,
-    /// and does not deserve a permanent row.
-    /// A computed property rather than `static let`: the latter is evaluated only once and would no longer update after switching the language.
+    /// The hover explanation of static DNS. It is "when you need to care" information and does not deserve a
+    /// permanent row. A computed property rather than `static let`, which is evaluated once and would not update
+    /// after a language switch.
     private static var dnsHint: String { L(.dnsEffectivenessTooltip) }
 
     var body: some View {
@@ -51,17 +52,6 @@ struct NetworkCard: View {
                                        interface: model.status.systemInterface)
                 }
             }
-            .disabled(!interfaceReady)
-            .opacity(interfaceReady ? 1 : 0.55)
-            .overlay(alignment: .center) {
-                if !interfaceReady {
-                    Text(L(.connectBeforeConfiguring))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .padding(Design.Spacing.small)
-                        .background(.regularMaterial, in: Capsule())
-                }
-            }
         }
     }
 
@@ -74,8 +64,8 @@ struct NetworkCard: View {
 
     private var modePicker: some View {
         Picker(L(.ipModeLabel), selection: $model.networkConfiguration.mode) {
-            // Deliberately not putting "do not configure" in the picker: it is an action (revoke), not a connectivity
-            // method. Mixing them would make people think choosing it already takes effect.
+            // "Do not configure" is not in the picker: it is an action (revoke), not a connectivity method, and mixing
+            // them would suggest that choosing it already takes effect.
             Text(IPMode.dhcp.displayName).tag(IPMode.dhcp)
             Text(IPMode.manual.displayName).tag(IPMode.manual)
         }
@@ -88,14 +78,14 @@ struct NetworkCard: View {
             Label(L(.dhcpHelp), systemImage: "wand.and.stars")
                 .font(.callout)
             Text(L(.dhcpTooltip))
-                .font(.caption)
+                .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    /// The static form. The four address cells are arranged in a two-column grid -- IPv4 is short, half-column width is enough,
-    /// and the height is directly halved.
+    /// The static form. The four address cells are arranged in a two-column grid: IPv4 is short, so half-column
+    /// width is enough and the height is halved.
     private var manualForm: some View {
         Grid(alignment: .leading,
              horizontalSpacing: Design.Spacing.medium,
@@ -122,7 +112,8 @@ struct NetworkCard: View {
                     dnsField(at: 0)
                 }
             }
-            // DNS entries from the 2nd on each occupy the right cell of a row, with the left cell empty -- aligned with the DNS above.
+            // DNS entries from the 2nd on each occupy the right cell of a row, with the left cell empty, aligned with
+            // the DNS above.
             ForEach(Array(model.networkConfiguration.dnsServers.indices.dropFirst()),
                     id: \.self) { index in
                 GridRow {
@@ -135,15 +126,29 @@ struct NetworkCard: View {
 
     /// One DNS entry: input cell + delete, and the last one also carries an "Add".
     private func dnsField(at index: Int) -> some View {
-        HStack(spacing: Design.Spacing.tight) {
+        // Bounds-checked binding: after a row is removed SwiftUI can still evaluate the old row's binding once before
+        // rebuilding, and a plain array subscript would trap.
+        let text = Binding<String>(
+            get: {
+                let servers = model.networkConfiguration.dnsServers
+                return servers.indices.contains(index) ? servers[index] : ""
+            },
+            set: { newValue in
+                if model.networkConfiguration.dnsServers.indices.contains(index) {
+                    model.networkConfiguration.dnsServers[index] = newValue
+                }
+            })
+        return HStack(spacing: Design.Spacing.tight) {
             AddressField(label: index == 0 ? "DNS" : "",
-                         placeholder: "223.5.5.5",
-                         text: $model.networkConfiguration.dnsServers[index],
-                         isValid: model.networkConfiguration.dnsServers[index].isEmpty
-                             || NetworkValidator.isValidIPv4(model.networkConfiguration.dnsServers[index]))
+                         placeholder: "1.1.1.1",
+                         text: text,
+                         isValid: text.wrappedValue.isEmpty
+                             || NetworkValidator.isValidIPv4(text.wrappedValue))
 
             Button {
-                model.networkConfiguration.dnsServers.remove(at: index)
+                if model.networkConfiguration.dnsServers.indices.contains(index) {
+                    model.networkConfiguration.dnsServers.remove(at: index)
+                }
             } label: {
                 Image(systemName: "minus.circle")
             }
@@ -163,7 +168,7 @@ struct NetworkCard: View {
         .help(Self.dnsHint)
     }
 
-    /// The "Add" that holds the cell when there is not a single DNS entry.
+    /// The "Add" that holds the cell when there is no DNS entry at all.
     private var emptyDNSCell: some View {
         HStack(spacing: Design.Spacing.tight) {
             Text("DNS")
@@ -187,7 +192,7 @@ struct NetworkCard: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(L(.setDefaultRoute))
                 Text(L(.setDefaultRouteHelp))
-                    .font(.caption)
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
             }
         }
@@ -208,26 +213,33 @@ struct NetworkCard: View {
                 .frame(minWidth: 56)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(model.isBusy)
+            .disabled(model.isBusy || !interfaceReady)
 
             Button(L(.clearConfiguration)) {
                 Task { await model.clearNetworkConfiguration() }
             }
-            .disabled(model.isBusy || !model.networkState.hasAddress)
+            .disabled(model.isBusy || !interfaceReady || !model.networkState.hasAddress)
             .help(L(.clearConfigurationTooltip))
+
+            if !interfaceReady, model.networkConfiguration.mode != .none {
+                Text(L(.connectBeforeConfiguring))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             Spacer()
         }
     }
 }
 
-/// A compact address input box with immediate validation feedback: the label on the left, and the validation icon overlaid on the inner side of the input box
-/// (every bit of width is precious in a two-column layout).
+/// A compact address input box with immediate validation feedback: the label on the left, and the validation
+/// icon overlaid on the inner side of the input box (every bit of width is precious in a two-column layout).
 ///
-/// Validation is done while typing rather than at submit: a wrongly entered address is the most common operation mistake, and reporting an error only after clicking "Apply"
-/// would make the user guess back and forth which cell is wrong.
+/// Validation runs while typing rather than at submit: a wrongly entered address is the most common mistake,
+/// and an error reported only after clicking "Apply" would make the user guess which cell is wrong.
 private struct AddressField: View {
-    /// Label column width. The labels of the readback area use it too, so the vertical alignment lines of the two blocks are the same one.
+    /// Label column width. The readback area's labels use it too, so the two blocks share one vertical alignment line.
     static let labelWidth: CGFloat = 56
 
     let label: String
@@ -246,7 +258,7 @@ private struct AddressField: View {
                 .textFieldStyle(.roundedBorder)
                 .font(.system(.callout, design: .monospaced))
                 .overlay(alignment: .trailing) {
-                    // Empty input is not marked red: not finished filling in yet does not count as wrong.
+                    // Empty input is not marked red: not finished filling in does not count as wrong.
                     if !text.isEmpty {
                         Image(systemName: isValid ? "checkmark.circle.fill"
                                                   : "exclamationmark.circle.fill")
@@ -283,20 +295,28 @@ private struct EffectiveStateView: View {
             }
 
             if state.hasAddress {
-                // Two columns of four cells rather than four rows: this is a pure display area, and compactness comes first. Values that do not fit
-                // (multiple DNS) are truncated in the middle for display, and hovering shows the whole, and can also be selected and copied.
+                // Two columns of four cells rather than four rows: this is a pure display area, so compactness comes
+                // first.
+                // Values that do not fit (multiple DNS) are truncated in the middle, and hovering shows the whole
+                // value, which can also be selected and copied.
                 Grid(alignment: .leading,
                      horizontalSpacing: Design.Spacing.medium,
                      verticalSpacing: Design.Spacing.tight) {
+                    // Four columns (label, value, label, value) so the labels size to
+                    // their text ("Subnet mask" must not wrap) and the values still align.
                     GridRow {
-                        readbackCell(L(.ipAddress), state.address)
-                        readbackCell(L(.netmask), state.netmask)
+                        readbackLabel(L(.ipAddress))
+                        readbackValue(state.address)
+                        readbackLabel(L(.netmask))
+                        readbackValue(state.netmask)
                     }
                     GridRow {
-                        readbackCell(L(.router), state.router)
-                        readbackCell("DNS", state.dnsServers.isEmpty
-                                     ? L(.notEffective)
-                                     : state.dnsServers.joined(separator: L(.listSeparator)))
+                        readbackLabel(L(.router))
+                        readbackValue(state.router)
+                        readbackLabel("DNS")
+                        readbackValue(state.dnsServers.isEmpty
+                                      ? L(.notEffective)
+                                      : state.dnsServers.joined(separator: L(.listSeparator)))
                     }
                 }
             } else {
@@ -307,19 +327,21 @@ private struct EffectiveStateView: View {
         }
     }
 
-    private func readbackCell(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Design.Spacing.tight) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(width: AddressField.labelWidth, alignment: .leading)
-            Text(value.isEmpty ? "—" : value)
-                .font(.system(.caption, design: .monospaced))
-                .textSelection(.enabled)
-                .lineLimit(1)
-                .truncationMode(.middle)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .help(value)
+    private func readbackLabel(_ label: String) -> some View {
+        Text(label)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func readbackValue(_ value: String) -> some View {
+        Text(value.isEmpty ? "—" : value)
+            .font(.system(.caption, design: .monospaced))
+            .textSelection(.enabled)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .help(value)
     }
 }

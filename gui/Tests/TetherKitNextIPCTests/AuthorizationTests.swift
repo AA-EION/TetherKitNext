@@ -5,21 +5,20 @@ import XCTest
 
 /// Regression tests of the authorization credential lifecycle.
 ///
-/// * What is pinned down here is a pitfall that was really hit *
-///   The 32 bytes produced by `AuthorizationMakeExternalForm` are **not the credential itself**, only
-///   a key pointing to that authorization in securityd. Once the App side releases the AuthorizationRef early
-///   (especially with `.destroyRights`), the helper's restore fails -- and the failure information is just one
-///   `-60005`, from which it is completely impossible to tell from the code that "it was destroyed early by ourselves".
+/// Invariant: the 32 bytes produced by `AuthorizationMakeExternalForm` are not the credential itself, only a
+/// key to that authorization in securityd. If the app releases the AuthorizationRef early (especially with
+/// `.destroyRights`), the external form is invalidated and the helper's restore fails with `-60005`, which
+/// gives no hint that we destroyed it ourselves.
 ///
-///   These cases **do not pop up an authorization dialog**: they only call `AuthorizationCreate` (creating an empty authorization session),
-///   and do not call `AuthorizationCopyRights`, so no user interaction is needed and they can go into CI.
+/// These cases do not show an authorization dialog: they only call `AuthorizationCreate` (creating an empty
+/// authorization session) and never `AuthorizationCopyRights`, so they need no user interaction and can run in CI.
 final class AuthorizationTests: XCTestCase {
     /// Externalizes an AuthorizationRef.
     private func externalForm(of authorization: AuthorizationRef) throws -> Data {
         var external = AuthorizationExternalForm()
         let status = AuthorizationMakeExternalForm(authorization, &external)
         try XCTSkipUnless(status == errAuthorizationSuccess,
-                          "AuthorizationMakeExternalForm 失败（\(status)），跳过")
+                          "AuthorizationMakeExternalForm failed (\(status)); skipping")
         return withUnsafeBytes(of: &external) { Data($0) }
     }
 
@@ -47,15 +46,15 @@ final class AuthorizationTests: XCTestCase {
                                        externalForm: try externalForm(of: reference))
 
         XCTAssertEqual(restore(token.externalForm), errAuthorizationSuccess,
-                       "令牌还活着的时候，helper 侧必须能还原出凭据")
+                       "while the token is alive, the helper side must be able to restore the credential")
 
         withExtendedLifetime(token) {}
     }
 
-    /// After the token is released it can no longer be restored -- this is exactly the cause of -60005 back then.
+    /// After the token is released it can no longer be restored, which is the cause of -60005.
     ///
-    /// Conversely: once this case turns red, it means "releasing early is fine", and then the whole AuthorizationToken
-    /// layer has no reason to exist, and you should first find out what changed in system behavior before touching it.
+    /// If this case turns red, releasing early has become harmless, and the whole AuthorizationToken layer has no
+    /// reason to exist; find out what changed in system behavior before touching it.
     func testExternalFormUnusableAfterTokenReleased() throws {
         var authorization: AuthorizationRef?
         XCTAssertEqual(AuthorizationCreate(nil, nil, [], &authorization), errAuthorizationSuccess)
@@ -69,6 +68,6 @@ final class AuthorizationTests: XCTestCase {
         }  // token is destroyed here, together with the rights
 
         XCTAssertEqual(restore(capturedForm), errAuthorizationDenied,
-                       "令牌释放后外部形式必须失效；当初就是它导致了 -60005")
+                       "once the token is released the external form must stop working; this caused -60005")
     }
 }

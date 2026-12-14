@@ -74,7 +74,8 @@ Result<WriteResult> LoopbackLink::WriteFrames(FrameBatch frames) {
       continue;
     }
     if (sent_.size() >= config_.sent_capacity) {
-      // Consistent with real BPF: stop when it cannot fit, letting the caller see from frames_written that it did not finish writing.
+      // Consistent with real BPF: stop when it cannot fit, letting the caller see from
+      // frames_written that it did not finish writing.
       break;
     }
     sent_.emplace_back(frame.data, frame.data + frame.length);

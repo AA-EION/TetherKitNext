@@ -2,11 +2,10 @@ import Foundation
 
 /// Compact, fixed-width bit-rate text for the menu bar status item.
 ///
-/// Upstream issue #1: the status item changed width as the rate moved between
-/// "0K", "12K" and "120K", shoving every icon to its left around several times
-/// a second. The output here is always exactly four characters — three for the
-/// number (left-padded with FIGURE SPACE, which has digit width) plus a unit —
-/// and is rendered in a monospaced font, so the width never changes.
+/// The width is fixed so the status item does not jitter as the rate moves between "0K", "12K" and "120K",
+/// which would shove every icon to its left around several times a second. The output is always exactly four
+/// characters (three for the number, left-padded with FIGURE SPACE which has digit width, plus a unit) and is
+/// rendered in a monospaced font.
 ///
 ///     0 → "  0K"   12_300 → " 12K"   9_870_000 → "9.9M"   123_000_000 → "123M"
 public enum RateFormat {

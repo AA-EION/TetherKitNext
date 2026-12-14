@@ -1,7 +1,7 @@
 import XCTest
 @testable import TetherKitNextIPC
 
-/// Upstream issue #1: the menu bar item must not change width with the rate.
+/// The menu bar item must not change width with the rate.
 final class RateFormatTests: XCTestCase {
     func testAlwaysFourCharacters() {
         var value = 0.0

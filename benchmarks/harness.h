@@ -1,17 +1,20 @@
 // Lightweight performance benchmark harness.
 //
 // Why not google/benchmark:
-//   This project cares about only three kinds of metrics -- nanoseconds per operation, frames per second (pps), and bits per second
-//   (Gbps). google/benchmark's automatic iteration-count inference, statistical model and JSON output are all things
-//   we do not need, and it would introduce FetchContent's network dependency and noticeably slow down the build.
-//   This harness is only 200 lines, yet can directly emit a Markdown table that can be pasted into docs/BENCHMARKS.md,
-//   saving a parsing step.
+//   This project cares about only three kinds of metrics; nanoseconds per operation, frames per
+//   second (pps), and bits per second (Gbps). google/benchmark's automatic iteration-count
+//   inference, statistical model and JSON output are all things we do not need, and it would
+//   introduce FetchContent's network dependency and noticeably slow down the build. This harness is
+//   only 200 lines, yet can directly emit a Markdown table that can be pasted into
+//   docs/BENCHMARKS.md, saving a parsing step.
 //
 // Measurement method (for each benchmark):
-//   1. Run several warmup rounds, letting the branch predictor, caches and CPU frequency reach steady state;
+//   1. Run several warmup rounds, letting the branch predictor, caches and CPU frequency reach
+//     steady state;
 //   2. Then run N formal rounds, with a fixed number of loop iterations inside each round;
-//   3. Take the **median** across rounds rather than the mean -- on macOS background processes and big.LITTLE scheduling cause
-//      occasional long tails, and the median is more robust against them; the best value and relative dispersion are also reported, making it easy to judge
+//   3. Take the **median** across rounds rather than the mean; on macOS background processes and
+//      big.LITTLE scheduling cause occasional long tails, and the median is more robust against
+//      them; the best value and relative dispersion are also reported, making it easy to judge
 //      whether this measurement is trustworthy.
 #pragma once
 
@@ -31,14 +34,16 @@ namespace tetherkitnext::bench {
 
 /// Prevents the compiler from optimizing away the code under test.
 ///
-/// The inline assembly declares the value as "read, and memory possibly modified", so the compiler cannot eliminate the
-/// computation that produces it. This is an equivalent implementation of google/benchmark's DoNotOptimize.
+/// The inline assembly declares the value as "read, and memory possibly modified", so the compiler
+/// cannot eliminate the computation that produces it. This is an equivalent implementation of
+/// google/benchmark's DoNotOptimize.
 template <typename T>
 inline void DoNotOptimize(T const& value) {
   asm volatile("" : : "r,m"(value) : "memory");
 }
 
-/// Makes the compiler assume all memory may be read or written, used to separate two pieces of code that must not be merged.
+/// Makes the compiler assume all memory may be read or written, used to separate two pieces of code
+/// that must not be merged.
 inline void ClobberMemory() {
   asm volatile("" : : : "memory");
 }
@@ -55,7 +60,8 @@ struct Result {
   double best_nanos_per_op = 0.0;
   double worst_nanos_per_op = 0.0;
 
-  /// Relative dispersion = (worst - best) / median. Above 0.3 means the measurement environment was noisy.
+  /// Relative dispersion = (worst - best) / median. Above 0.3 means the measurement environment was
+  /// noisy.
   [[nodiscard]] double Spread() const {
     return median_nanos_per_op > 0.0 ? (worst_nanos_per_op - best_nanos_per_op) / median_nanos_per_op
                                      : 0.0;
@@ -76,7 +82,8 @@ struct Result {
 /// Configuration of one benchmark run.
 struct Config {
   std::uint32_t warmup_rounds = 3;   ///< Number of warmup rounds; results are not counted.
-  std::uint32_t measure_rounds = 9;  ///< Number of formal rounds; the median is taken (an odd number makes taking the middle easy).
+  /// Number of formal rounds; the median is taken (an odd number makes taking the middle easy).
+  std::uint32_t measure_rounds = 9;
   std::uint64_t ops_per_round = 0;   ///< Operations per round; decided by each benchmark itself.
   std::uint64_t bytes_per_op = 0;    ///< Bytes per operation, used to convert to Gbps.
 };
@@ -84,9 +91,11 @@ struct Config {
 /// The benchmark registry and executor.
 class Runner {
  public:
-  /// Signature of the function under test: given the number of operations to execute this round, returns the number actually executed.
+  /// Signature of the function under test: given the number of operations to execute this round,
+  /// returns the number actually executed.
   ///
-  /// Returning a value rather than always using the argument lets benchmarks like "stop when the queue is full" also report honestly.
+  /// Returning a value rather than always using the argument lets benchmarks like "stop when the
+  /// queue is full" also report honestly.
   using Body = std::function<std::uint64_t(std::uint64_t)>;
 
   /// Registers one benchmark. `group` is used for grouping in the summary table.
@@ -99,7 +108,7 @@ class Runner {
     std::vector<Result> results;
     results.reserve(entries_.size());
     for (const Entry& entry : entries_) {
-      std::fprintf(stderr, "  正在测量 %s / %s ...\n", entry.group.c_str(), entry.name.c_str());
+      std::fprintf(stderr, "  Measuring %s / %s ...\n", entry.group.c_str(), entry.name.c_str());
       results.push_back(RunOne(entry));
     }
     return results;
@@ -158,7 +167,8 @@ class Runner {
 /// Renders the result set as a Markdown table that can be pasted directly into docs/BENCHMARKS.md.
 void PrintMarkdownReport(const std::vector<Result>& results, std::string_view title);
 
-/// Prints the local environment information (CPU, core count, cache line, build configuration); benchmark results only mean something with context.
+/// Prints the local environment information (CPU, core count, cache line, build configuration);
+/// benchmark results only mean something with context.
 void PrintEnvironment();
 
 }  // namespace tetherkitnext::bench

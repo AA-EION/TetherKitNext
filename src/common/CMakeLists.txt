@@ -1,8 +1,8 @@
-# tk_common -- infrastructure layer
+# tk_common: infrastructure layer
 #
-# Depends on no upper-layer module, nor on libusb / network system calls. The only external dependency is
-# libusb's header files (error.cc needs libusb_error_name to translate error codes), so it is linked
-# PRIVATE and libusb is not propagated to users of tk_common.
+# Depends on no upper-layer module, nor on libusb / network system calls. The only external
+# dependency is libusb's header files (error.cc needs libusb_error_name to translate error codes),
+# so it is linked PRIVATE and libusb is not propagated to users of tk_common.
 
 add_library(
   tk_common STATIC

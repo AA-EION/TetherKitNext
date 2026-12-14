@@ -4,7 +4,7 @@
 # keychain and export TETHERKITNEXT_SIGN_IDENTITY (and the notary API key path) to
 # the following workflow steps.
 #
-# Inputs (repository secrets, passed as env):
+# Inputs (secrets of the protected `release` environment, passed as env by release.yml):
 #   MACOS_CERTIFICATE_P12        base64 of the exported .p12 (certificate + key)
 #   MACOS_CERTIFICATE_PASSWORD   its export password
 #   NOTARY_KEY_P8                base64 of the App Store Connect API key (.p8), optional

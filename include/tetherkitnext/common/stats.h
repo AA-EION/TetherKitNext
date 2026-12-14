@@ -1,15 +1,15 @@
 // Data-path statistics counters.
 //
 // Design points:
-//   * Counters on the hot path **must not** be shared std::atomics -- two threads doing
-//     fetch_add on the same atomic would turn that cache line into a ping-pong ball at 25k~80k pps.
-//   * So the structure is "one private counter set per direction + a snapshot at read time": the writer is a single thread
-//     that updates with a relaxed store (which compiles to an ordinary str instruction); the observing thread
-//     reads a snapshot with relaxed loads, allowing it to read a slightly inconsistent set of values -- statistics do not need
-//     strong consistency.
-//   * std::atomic<uint64_t> + relaxed rather than a bare uint64_t is used so that
-//     ThreadSanitizer does not judge "observer thread reads, worker thread writes" a data race.
-//     A relaxed atomic is just an ordinary ldr/str on arm64, with no extra overhead.
+//   * Counters on the hot path **must not** be shared std::atomics; two threads doing fetch_add on
+//     the same atomic would turn that cache line into a ping-pong ball at 25k~80k pps.
+//   * So the structure is "one private counter set per direction + a snapshot at read time": the
+//     writer is a single thread that updates with a relaxed store (which compiles to an ordinary
+//     str instruction); the observing thread reads a snapshot with relaxed loads, allowing it to
+//     read a slightly inconsistent set of values; statistics do not need strong consistency.
+//   * std::atomic<uint64_t> + relaxed rather than a bare uint64_t is used so that ThreadSanitizer
+//     does not judge "observer thread reads, worker thread writes" a data race. A relaxed atomic is
+//     just an ordinary ldr/str on arm64, with no extra overhead.
 #pragma once
 
 #include <atomic>
@@ -25,14 +25,21 @@ namespace tetherkitnext {
 /// Only **one** thread may call the Add* methods; any thread may call Snapshot().
 struct alignas(kCacheLineSize) DirectionCounters {
   std::atomic<std::uint64_t> frames{0};        ///< Number of frames successfully moved.
-  std::atomic<std::uint64_t> bytes{0};         ///< Number of bytes successfully moved (Ethernet frame payload).
-  std::atomic<std::uint64_t> dropped_full{0};  ///< Number of frames dropped because the downstream queue was full.
-  std::atomic<std::uint64_t> dropped_oversize{0};  ///< Number of frames dropped for exceeding the per-frame limit.
-  std::atomic<std::uint64_t> dropped_malformed{0};  ///< Number of frames dropped for an invalid format.
-  std::atomic<std::uint64_t> io_errors{0};     ///< Number of underlying I/O failures (write / transfer errors).
-  std::atomic<std::uint64_t> batches{0};       ///< Number of batches, used to compute the average batch size.
+  /// Number of bytes successfully moved (Ethernet frame payload).
+  std::atomic<std::uint64_t> bytes{0};
+  /// Number of frames dropped because the downstream queue was full.
+  std::atomic<std::uint64_t> dropped_full{0};
+  /// Number of frames dropped for exceeding the per-frame limit.
+  std::atomic<std::uint64_t> dropped_oversize{0};
+  /// Number of frames dropped for an invalid format.
+  std::atomic<std::uint64_t> dropped_malformed{0};
+  /// Number of underlying I/O failures (write / transfer errors).
+  std::atomic<std::uint64_t> io_errors{0};
+  /// Number of batches, used to compute the average batch size.
+  std::atomic<std::uint64_t> batches{0};
 
-  /// Records one frame successfully moved. This is the hottest line of code, deliberately kept to only two relaxed additions.
+  /// Records one frame successfully moved. This is the hottest line of code, kept to only two
+  /// relaxed additions.
   void AddFrame(std::uint32_t frame_bytes) noexcept {
     Bump(frames, 1);
     Bump(bytes, frame_bytes);
@@ -53,14 +60,16 @@ struct alignas(kCacheLineSize) DirectionCounters {
   void AddIoError(std::uint64_t count = 1) noexcept { Bump(io_errors, count); }
 
  private:
-  /// Relaxed read-modify-write. Because there is only a single writer thread, the atomicity of fetch_add is not needed here;
-  /// load+store suffices, saving the LSE atomic instruction (ldadd) on arm64.
+  /// Relaxed read-modify-write. Because there is only a single writer thread, the atomicity of
+  /// fetch_add is not needed here; load+store suffices, saving the LSE atomic instruction (ldadd)
+  /// on arm64.
   static void Bump(std::atomic<std::uint64_t>& counter, std::uint64_t delta) noexcept {
     counter.store(counter.load(std::memory_order_relaxed) + delta, std::memory_order_relaxed);
   }
 };
 
-/// Plain (non-atomic) snapshot of DirectionCounters, convenient for taking differences and formatting.
+/// Plain (non-atomic) snapshot of DirectionCounters, convenient for taking differences and
+/// formatting.
 struct DirectionSnapshot {
   std::uint64_t frames = 0;
   std::uint64_t bytes = 0;

@@ -9,11 +9,16 @@
 #   ./gui/Scripts/build-gui.sh --debug         # debug Swift build
 #
 # Signing (environment):
+#   TETHERKITNEXT_SPARKLE_PUBLIC_KEY
+#                             Sparkle EdDSA public key (base64). Set → the app updates itself from
+#                             SUFeedURL; unset → check-only.
+#   TETHERKITNEXT_SPARKLE_FEED_URL
+#                             appcast URL (default: this repository's latest release asset
+#                             appcast.xml).
 #   TETHERKITNEXT_SIGN_IDENTITY   codesign identity, e.g.
-#                             "Developer ID Application: Jane Doe (ABCDE12345)".
-#                             Unset → ad-hoc signature (local development only:
-#                             no hardened runtime, XPC falls back to the
-#                             authorization-only check, SMAppService may refuse).
+#                             "Developer ID Application: Jane Doe (ABCDE12345)". Unset → ad-hoc
+#                             signature (local development only: no hardened runtime, XPC falls back
+#                             to the authorization-only check, SMAppService may refuse).
 #
 # Architectures: the Swift targets are built for every architecture that
 # libtetherkitnext.dylib contains and merged with lipo, so a C++ build configured
@@ -25,7 +30,7 @@
 #   Contents/MacOS/tetherkitnext-cli        command-line tool (linked into
 #                                       /usr/local/bin from the app on request)
 #   Contents/MacOS/tetherkitnext-helper     root daemon (SMAppService BundleProgram)
-#   Contents/Frameworks/                libtetherkitnext + libusb (@rpath)
+#   Contents/Frameworks/                libtetherkitnext + libusb (@rpath), Sparkle.framework
 #   Contents/Library/LaunchDaemons/     com.tetherkitnext.helperd.plist
 #   Contents/Resources/Licenses/        TetherKitNext (MIT) and libusb (LGPL-2.1)
 set -euo pipefail
@@ -80,15 +85,62 @@ swift_build() {
     ${SWIFT_BUILD_FLAGS[@]+"${SWIFT_BUILD_FLAGS[@]}"} "${@:2}"
 }
 
+# ------------------------------------------------------------------------------
+# SDK stamp (LC_BUILD_VERSION).
+#
+# macOS 26+ picks a window's chrome (traffic lights, title bar metrics, glass)
+# from the `sdk` field of the executable's LC_BUILD_VERSION, independently of
+# what was actually compiled against: an app stamped with an older SDK gets the
+# compatibility ("legacy") appearance. Xcode stamps the SDK in use; a SwiftPM
+# link can end up stamping the deployment target instead. The deployment
+# target (`minos`) is what decides where the app runs and is left untouched.
+#
+# Read both fields, and if the stamp is older than the SDK we just built with,
+# rewrite only `sdk` (vtool, Xcode command line tools). The bundle is signed
+# afterwards, so invalidating the linker's ad-hoc signature here is harmless.
+# ------------------------------------------------------------------------------
+SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
+SDK_MAJOR="${SDK_VERSION%%.*}"
+
+build_version_field() {  # <binary> <minos|sdk>
+  otool -l "$1" | awk -v field="$2" '
+    $1 == "cmd" && $2 == "LC_BUILD_VERSION" { inside = 1; next }
+    $1 == "cmd" { inside = 0 }
+    inside && $1 == field { print $2; exit }'
+}
+
+stamp_sdk() {  # <thin binary in> <thin binary out>
+  local minos sdk
+  minos="$(build_version_field "$1" minos)"
+  sdk="$(build_version_field "$1" sdk)"
+  [[ -n "${minos}" && -n "${sdk}" ]] || die "no LC_BUILD_VERSION in $1"
+  if [[ "${sdk%%.*}" -lt "${SDK_MAJOR}" ]]; then
+    echo "  sdk stamp ${sdk} -> ${SDK_VERSION} (minos ${minos} unchanged): $(basename "$1")"
+    vtool -set-build-version macos "${minos}" "${SDK_VERSION}" -replace -output "$2" "$1"
+  else
+    cp "$1" "$2"
+  fi
+}
+
+STAMP_DIR="$(mktemp -d)"
+trap 'rm -rf "${STAMP_DIR}"' EXIT
+
 APP_SLICES=()
 HELPER_SLICES=()
 for arch in "${ARCHS[@]}"; do
   log "Compiling Swift targets for ${arch}"
   swift_build "${arch}"
   bin_path="$(swift_build "${arch}" --show-bin-path)"
-  APP_SLICES+=("${bin_path}/TetherKitNextApp")
+  stamp_sdk "${bin_path}/TetherKitNextApp" "${STAMP_DIR}/TetherKitNextApp-${arch}"
+  APP_SLICES+=("${STAMP_DIR}/TetherKitNextApp-${arch}")
   HELPER_SLICES+=("${bin_path}/tetherkitnext-helper")
 done
+
+# Sparkle.framework (universal, prebuilt by the Sparkle project; SwiftPM
+# verified its checksum when resolving the package).
+SPARKLE_FRAMEWORK="$(find "${GUI_DIR}/.build/artifacts" -type d \
+  -path '*Sparkle.xcframework/macos-*/Sparkle.framework' -prune 2>/dev/null | head -1)"
+[[ -d "${SPARKLE_FRAMEWORK}" ]] || die "Sparkle.framework not found under gui/.build/artifacts"
 
 # ------------------------------------------------------------------------------
 # Bundle layout
@@ -107,12 +159,27 @@ cp "${BIN_DIR}/tetherkitnext-cli" "${CONTENTS}/MacOS/tetherkitnext-cli"
 
 sed -e "s/__TETHERKITNEXT_VERSION__/${VERSION}/g" -e "s/__TETHERKITNEXT_BUILD__/${BUILD_NUMBER}/g" \
   "${GUI_DIR}/Resources/App-Info.plist" > "${CONTENTS}/Info.plist"
+# Self-update is configured only when a Sparkle public key is supplied (the
+# release workflow does that when it holds the matching private key).
+if [[ -n "${TETHERKITNEXT_SPARKLE_PUBLIC_KEY:-}" ]]; then
+  feed_url="${TETHERKITNEXT_SPARKLE_FEED_URL:-https://github.com/AA-EION/TetherKitNext/releases/latest/download/appcast.xml}"
+  plutil -insert SUFeedURL -string "${feed_url}" "${CONTENTS}/Info.plist"
+  plutil -insert SUPublicEDKey -string "${TETHERKITNEXT_SPARKLE_PUBLIC_KEY}" "${CONTENTS}/Info.plist"
+  echo "  self-update: ${feed_url}"
+else
+  echo "  self-update: off (no TETHERKITNEXT_SPARKLE_PUBLIC_KEY; check-only)"
+fi
 plutil -lint "${CONTENTS}/Info.plist" >/dev/null
 cp "${GUI_DIR}/Resources/AppIcon.icns" "${CONTENTS}/Resources/"
 cp "${GUI_DIR}/Resources/com.tetherkitnext.helperd.plist" "${CONTENTS}/Library/LaunchDaemons/"
 plutil -lint "${CONTENTS}/Library/LaunchDaemons/com.tetherkitnext.helperd.plist" >/dev/null
 cp "${REPO_ROOT}/LICENSE" "${CONTENTS}/Resources/Licenses/TetherKitNext-LICENSE.txt"
 cp "${REPO_ROOT}/NOTICE.md" "${CONTENTS}/Resources/Licenses/NOTICE.md"
+cp "${GUI_DIR}/Resources/Licenses/Sparkle-LICENSE.txt" "${CONTENTS}/Resources/Licenses/"
+
+# ditto keeps the framework's Versions/Current symlinks (codesign rejects a
+# flattened copy).
+ditto "${SPARKLE_FRAMEWORK}" "${CONTENTS}/Frameworks/Sparkle.framework"
 
 # libtetherkitnext: a single real file named after its install name
 # (@rpath/libtetherkitnext.<soversion>.dylib). Copying the versioned symlinks too
@@ -192,6 +259,14 @@ else
 fi
 sign() { codesign "${SIGN_FLAGS[@]}" "$@" >/dev/null; }
 
+# Sparkle, innermost first, as its documentation prescribes for re-signing;
+# the Downloader service keeps its entitlements.
+SPARKLE_B="${CONTENTS}/Frameworks/Sparkle.framework/Versions/B"
+sign "${SPARKLE_B}/XPCServices/Installer.xpc"
+sign --preserve-metadata=entitlements "${SPARKLE_B}/XPCServices/Downloader.xpc"
+sign "${SPARKLE_B}/Autoupdate"
+sign "${SPARKLE_B}/Updater.app"
+sign "${CONTENTS}/Frameworks/Sparkle.framework"
 sign "${CONTENTS}/Frameworks/${libusb_name}"
 sign "${CONTENTS}/Frameworks/${tetherkitnext_dylib}"
 sign --identifier com.tetherkitnext.cli "${CONTENTS}/MacOS/tetherkitnext-cli"
@@ -211,6 +286,9 @@ while IFS= read -r -d '' file; do
   for arch in "${ARCHS[@]}"; do
     [[ " ${archs} " == *" ${arch} "* ]] || die "${file#"${APP_DIR}/"} lacks ${arch} (has: ${archs})"
   done
+  # Sparkle's own executables are upstream's build and resolve their links
+  # inside the framework; only their architectures are checked here.
+  [[ "${file}" == "${CONTENTS}/Frameworks/Sparkle.framework/"* ]] && continue
   # Dependency lines are tab-indented; header lines ("file (architecture x):")
   # are not.
   while read -r dependency; do
@@ -233,6 +311,18 @@ ln -s "${CONTENTS}/MacOS/tetherkitnext-cli" "${probe_dir}/tetherkitnext-cli"
 "${probe_dir}/tetherkitnext-cli" --version >/dev/null || die "CLI does not run through a symlink"
 rm -rf "${probe_dir}"
 echo "  ✓ CLI runs through a symlink"
+
+# The SDK stamp decides the window chrome on macOS 26+ (see "SDK stamp" above).
+# Checked on the final, signed binary so a later step cannot silently undo it.
+for arch in "${ARCHS[@]}"; do
+  thin="${STAMP_DIR}/verify-${arch}"
+  lipo -thin "${arch}" "${CONTENTS}/MacOS/TetherKitNext" -output "${thin}" 2>/dev/null \
+    || cp "${CONTENTS}/MacOS/TetherKitNext" "${thin}"
+  stamped="$(build_version_field "${thin}" sdk)"
+  [[ "${stamped%%.*}" -ge 26 ]] \
+    || die "TetherKitNext (${arch}) is stamped sdk ${stamped:-none}; macOS 26+ would draw legacy window chrome"
+done
+echo "  ✓ app is stamped with the macOS ${SDK_VERSION} SDK (modern window chrome on macOS 26+)"
 
 cat <<EOF
 

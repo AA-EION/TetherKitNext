@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 import TetherKitNextIPC
 
@@ -10,6 +11,8 @@ import TetherKitNextIPC
 ///   3. Allow it in System Settings › Login Items (only if macOS asks)
 struct OnboardingView: View {
     @Bindable var model: AppModel
+    /// Set when the user has pressed the enable button at least once.
+    @State private var attemptedInstall = false
 
     private var locationProblem: Bool { HelperInstaller.locationProblem != nil }
 
@@ -68,6 +71,25 @@ struct OnboardingView: View {
         }
     }
 
+    /// Whether "Show why the connection failed" belongs on screen. On the very
+    /// first launch the component is simply not enabled yet and nothing has
+    /// failed, so the raw reason ("could not connect") would only alarm. It is
+    /// shown when something is actually wrong:
+    ///   * registered and enabled, yet the daemon does not answer;
+    ///   * the daemon plist is missing from the bundle (`.notFound`);
+    ///   * the user already pressed enable and it is still not working.
+    /// Waiting for the user's approval in Login Items is a normal step, and
+    /// while an install is in progress the daemon is expected to be unreachable.
+    private var showsFailureDetail: Bool {
+        guard !model.isBusy, !model.helperNeedsApproval else { return false }
+        switch HelperInstaller.status {
+        case .enabled, .notFound: return true
+        case .requiresApproval: return false
+        case .notRegistered: return attemptedInstall
+        @unknown default: return attemptedInstall
+        }
+    }
+
     @ViewBuilder
     private func steps(reason: String) -> some View {
         VStack(spacing: Design.Spacing.gutter) {
@@ -86,9 +108,20 @@ struct OnboardingView: View {
                      state: locationProblem ? .pending
                          : (model.helperNeedsApproval ? .done : .current),
                      detail: model.helperNeedsApproval || locationProblem
-                         ? nil : L(.needInstallBody) + "\n\n" + L(.installHelperDetail)) {
+                         ? nil : L(.setupHelperPlain)) {
                 if !locationProblem && !model.helperNeedsApproval {
-                    primaryButton(L(.installHelperButton)) { await model.installHelper() }
+                    DisclosureGroup(L(.setupLearnMore)) {
+                        Text(L(.needInstallBody) + "\n\n" + L(.installHelperDetail))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, Design.Spacing.tight)
+                    }
+                    .font(.callout)
+                    primaryButton(L(.installHelperButton)) {
+                        attemptedInstall = true
+                        await model.installHelper()
+                    }
                 }
             }
 
@@ -108,16 +141,18 @@ struct OnboardingView: View {
                 }
             }
 
-            DisclosureGroup(L(.showConnectFailureDetail)) {
-                Text(reason)
-                    .font(.system(.caption, design: .monospaced))
-                    .textSelection(.enabled)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, Design.Spacing.tight)
+            if showsFailureDetail {
+                DisclosureGroup(L(.showConnectFailureDetail)) {
+                    Text(reason)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, Design.Spacing.tight)
+                }
+                .font(.footnote)
+                .padding(.horizontal, Design.Spacing.small)
             }
-            .font(.caption)
-            .padding(.horizontal, Design.Spacing.small)
         }
     }
 

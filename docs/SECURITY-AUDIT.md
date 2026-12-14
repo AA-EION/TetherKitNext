@@ -2,6 +2,8 @@
 
 Date: 2026-09-25 · Base: upstream `XiaoMiku01/TetherKit` v0.1.5 (`1ded051`)
 
+The body of this document is the original audit; dated addenda at the end cover later changes.
+
 Scope: every source file in this repository — the C++ driver (`src/`,
 `include/`), the C ABI, the Swift app, the root daemon, the build scripts and
 the CI workflows — reviewed for backdoors, memory safety, privilege
@@ -14,7 +16,7 @@ Developer ID signing and notarization.
 
 | Check | Result |
 |---|---|
-| Outbound network connections | One: the optional, read-only GitHub release check (`UpdateChecker.swift`). It downloads nothing and runs nothing. |
+| Outbound network connections | Two optional ones. The read-only GitHub release check (`UpdateChecker.swift`) downloads nothing and runs nothing. Sparkle fetches the appcast and, after the user confirms, the update download; the EdDSA signature and Team ID are verified (see the 2026-12-01 addendum). |
 | Process execution | `/usr/sbin/ipconfig` and `/sbin/route` with absolute paths through `posix_spawn` and an argv array (no shell). Arguments are validated interface names (`feth<N>`) and IPv4 literals. The legacy installer's `execv("/bin/bash")` has been removed. |
 | Dynamic code loading | Upstream: `dlsym("AuthorizationExecuteWithPrivileges")` (removed). Now only `dlsym("_SCNetworkInterfaceCreateWithBSDName")`, a documented, optional lookup of an Apple SPI. |
 | Obfuscation, encoded payloads, hidden persistence | None. The only persistence is the LaunchDaemon, which the user approves and can see in System Settings › Login Items. |
@@ -96,7 +98,7 @@ response could open `file://` or custom-scheme URLs.
 **L1. Root child processes inherited the full environment.** `ipconfig` and
 `route` now run with a fixed `PATH` and `LANG=C`.
 
-**L2. The CI ABI gate could never pass.** It searched the log for a legacy Chinese message ("Created feth"),
+**L2. The CI `feth ABI gate` step could never pass.** It searched the log for a legacy Chinese message ("Created feth"),
 a string that disappeared when log messages were localized. It now pins
 `TETHERKITNEXT_LANG=en` and matches the current message.
 
@@ -135,13 +137,13 @@ a string that disappeared when log messages were localized. It now pins
 | No deprecated privilege APIs | AEWP removed; SMAppService (macOS 13+) is used |
 | Library validation | All bundled dylibs are signed by the same team |
 | Notarization + stapling | App (zip) → staple → DMG → notarize → staple (`make-dmg.sh`) |
-| Private API use | `feth`'s `if_fake` ioctl ABI (the core of the product, gated by the CI ABI check) and one optional SystemConfiguration SPI (resolved at runtime). Both are fine for Developer ID distribution; neither would be allowed on the Mac App Store. |
+| Private API use | `feth`'s `if_fake` ioctl ABI (the core of the product, gated by the `feth ABI gate` step of the CI `native` job) and one optional SystemConfiguration SPI (resolved at runtime). Both are fine for Developer ID distribution; neither would be allowed on the Mac App Store. |
 | Third-party licenses | libusb (LGPL-2.1) is shipped as a separate, replaceable dylib, with its license text in `Contents/Resources/Licenses` |
 
 ## Residual risks and recommendations
 
 * **Kernel private ABI.** `if_fake_request` and the `BIOC*` private ioctls can
-  change in any macOS release. The CI ABI gate runs on each runner image; keep
+  change in any macOS release. The `feth ABI gate` step of the CI `native` job runs on each runner image; keep
   it required.
 * **Ad-hoc development builds** have no Team ID to pin, so they fall back to
   the authorization-only XPC model. Only distribute builds signed with a
@@ -153,3 +155,102 @@ a string that disappeared when log messages were localized. It now pins
   of people who can act is unchanged. The residual risk moves to the app: a
   bug that skips `UserPresence.confirm` before a privileged call would skip
   the prompt. Keep every privileged call behind `AppModel.authorized`.
+
+---
+
+## Addendum: 2026-11-07 re-scan
+
+Re-scan prompted by the recent run of supply-chain attacks (hijacked
+GitHub Action tags, poisoned release tarballs). Base: `2e92841` (1.2.0).
+
+### Dependencies
+
+| Component | Pinned | Latest upstream | Verdict |
+|---|---|---|---|
+| libusb | 1.0.30 (`scripts/build-libusb.sh`) | **1.0.30** (2026-05-17); no newer release or release candidate | Up to date. The pinned SHA-256 was re-checked against the GitHub release asset: `fea36f34…dbaf`, match. |
+| doctest | 2.4.12 (vendored, test-only) | n/a | Not shipped. |
+
+libusb `master` has darwin fixes since 1.0.30 (interface claim/re-claim
+bookkeeping after a failed state restore, run-loop reference handling,
+parent-session refresh on re-enumeration) and a memory-safety fix in
+`libusb_get_port_numbers` (`1110f3a`, a write before the caller's array
+when a re-enumerated device's parent chain grows between two passes).
+TetherKitNext calls none of `libusb_get_port_numbers`,
+`libusb_set_configuration` or `libusb_reset_device`, so none of these is
+reachable from our code. **Decision: stay on the signed 1.0.30 release** and
+take 1.0.31 when it is tagged, rather than shipping an untagged snapshot.
+
+### CI supply chain (fixed)
+
+**S1. GitHub Actions were referenced by mutable tags** (`actions/checkout@v5`,
+…). A moved tag runs new code in jobs that hold the Developer ID certificate
+and notary key. All `uses:` are now pinned to full commit SHAs (same major
+versions, latest patch: checkout v5.1.0, cache v4.3.0, upload-artifact v4.6.2,
+download-artifact v4.3.0), with `.github/dependabot.yml` proposing updates.
+
+**S2. `actions/checkout` persisted the job token in `.git/config`.** No job
+pushes with git (the prerelease job uses `GH_TOKEN` via `gh`), so every
+checkout now sets `persist-credentials: false`; a compromised build step can
+no longer read the token from disk.
+
+Reviewed and fine: workflow-level `permissions: contents: read` with
+`contents: write` only on the release/prerelease jobs; no
+`pull_request_target`; secrets only reach non-PR events, so fork PRs build
+ad-hoc signed; the libusb tarball is hash-verified before use.
+
+### Code (fixed)
+
+**L3. Root child processes inherited every open descriptor.**
+`posix_spawn` without `POSIX_SPAWN_CLOEXEC_DEFAULT` passes the daemon's
+descriptors that lack `FD_CLOEXEC` (BPF device, routing / `feth` sockets,
+libusb's internal pipes) to `ipconfig` and `route`. Those are
+Apple binaries, so this was not exploitable on its own, but a root process
+should hand a child exactly stdin/stdout/stderr. `process_runner.cc` now sets
+`POSIX_SPAWN_CLOEXEC_DEFAULT` and gives the child `/dev/null` as stdin.
+
+### Re-reviewed with no new issue
+
+* RNDIS decoding of device data (`packet_codec.h`, `messages.cc`): 64-bit
+  bounds arithmetic, `MessageLength ≥ 44` guarantees forward progress,
+  alignment factor and transfer size clamps intact.
+* XPC: Team-ID requirement on every connection for signed builds; privileged
+  calls re-verify an authorization or the presence path (`admin` group);
+  unauthenticated calls are read-only (`queryNetwork` validates the interface
+  name in the C ABI).
+* CLI symlink: `lstat`/`readlink`/`symlink` never follow links; foreign
+  entries are reported, not replaced.
+* New in this change: the Advanced → Interfaces page reads `getifaddrs` and
+  the `NET_RT_IFLIST2` sysctl in the unprivileged app. It parses kernel data
+  with bounds checks (`ifm_msglen` validated against the buffer before each
+  step) and sends nothing to the daemon or the network.
+
+## Addendum: 2026-12-01 self-update (Sparkle)
+
+The app gained in-app updates through Sparkle 2.10.1, which replaces the
+`.app` with a downloaded one, so it adds a code-delivery path that needs its
+own trust argument:
+
+* **Integrity and origin.** Each update DMG carries an EdDSA (Ed25519)
+  signature in the appcast. The installed app verifies it with the public key
+  in its own Info.plist **before unpacking** (`SUVerifyUpdateBeforeExtraction`).
+  Sparkle additionally requires the new app to be signed by the same Developer
+  ID Team as the running one. The download is also notarized and stapled.
+* **Key handling.** The private key exists only in the `SPARKLE_ED_PRIVATE_KEY`
+  secret and in the maintainer's keychain. The release job passes it to
+  `sign_update` on stdin (`--ed-key-file -`), never as an argument or a file.
+  Before publishing, `scripts/verify-sparkle-signature.swift` checks the
+  signature with the key embedded in the built app, so a mismatched
+  secret/variable pair cannot ship.
+* **No silent installs.** Automatic installation is disabled; every update
+  needs the user's confirmation in Sparkle's dialog.
+* **Feed.** Served over HTTPS from this repository's latest release. Anyone
+  able to publish releases could already ship a signed DMG; the EdDSA key adds
+  a second, independent secret on top of the Developer ID certificate.
+* **Dependency.** Pinned with `exact: "2.10.1"`; SwiftPM verifies the binary
+  against the checksum in Sparkle's manifest
+  (`4c2e48a3e50ebcc2c88a58a4c7264a1a99c3c31857ce754357afb9cdb323022a`,
+  re-checked by downloading the archive). The framework is re-signed with our
+  Developer ID inside-out and covered by hardened runtime and notarization.
+* **Residual risk.** Compromise of both the GitHub release permission and the
+  EdDSA private key would allow a malicious update; rotating the key requires
+  an app release that carries the new public key.

@@ -1,8 +1,10 @@
 // Microbenchmarks of RNDIS encoding/decoding.
 //
-// These two paths are walked once per frame, and are the only CPU cost billed per frame besides system calls:
-//   TX: PacketMessageWriter wraps Ethernet frames into RNDIS_PACKET_MSG (including multi-packet aggregation and alignment)
-//   RX: PacketMessageReader unpacks frame by frame from one bulk IN transfer
+// These two paths are walked once per frame, and are the only CPU cost billed per frame besides
+// system calls:
+//   TX: PacketMessageWriter wraps Ethernet frames into RNDIS_PACKET_MSG (including multi-packet
+//   aggregation and alignment) RX: PacketMessageReader unpacks frame by frame from one bulk IN
+//   transfer
 #include "bench_rndis.h"
 
 #include <cstddef>
@@ -31,7 +33,8 @@ std::vector<std::byte> MakeFrame(std::uint32_t length) {
 
 /// TX encoding: aggregates `frames_per_transfer` frames into one transfer.
 ///
-/// The unit of measurement is the **frame** rather than the transfer, so numbers at different aggregation levels can be compared directly side by side.
+/// The unit of measurement is the **frame** rather than the transfer, so numbers at different
+/// aggregation levels can be compared directly side by side.
 std::uint64_t BenchEncode(std::uint64_t frame_iterations, std::uint32_t frame_bytes,
                           std::uint32_t frames_per_transfer, std::uint32_t alignment_bytes) {
   // The transfer buffer must hold frames_per_transfer full frames.
@@ -59,10 +62,11 @@ std::uint64_t BenchEncode(std::uint64_t frame_iterations, std::uint32_t frame_by
     }
     const std::uint32_t produced = writer.Finish();
     DoNotOptimize(produced);
-    // * The **contents of the target buffer** must also be forcibly observed. If only DoNotOptimize(the return value of Finish()),
-    // the compiler sees that nobody reads this buffer afterwards and eliminates the memcpy inside TryAppend
-    // entirely -- so the measurement comes out at 14.5 ns/frame, faster than a bare 1514-byte memcpy (25 ns),
-    // which is obviously wrong at a glance. Adding ClobberMemory gives the true cost.
+    // * The **contents of the target buffer** must also be forcibly observed. If only
+    //   DoNotOptimize(the return value of Finish()), the compiler sees that nobody reads this
+    //   buffer afterwards and eliminates the memcpy inside TryAppend entirely, so the measurement
+    //   comes out at 14.5 ns/frame, faster than a bare 1514-byte memcpy (25 ns), which is obviously
+    //   wrong at a glance. Adding ClobberMemory gives the true cost.
     DoNotOptimize(transfer.data()[0]);
     ClobberMemory();
   }
@@ -114,7 +118,8 @@ std::uint64_t BenchDecode(std::uint64_t frame_iterations, std::uint32_t frame_by
   return decoded;
 }
 
-/// Encode + decode round trip, simulating the full CPU cost of "the host sends out, the device sends it back unchanged".
+/// Encode + decode round trip, simulating the full CPU cost of "the host sends out, the device
+/// sends it back unchanged".
 std::uint64_t BenchRoundTrip(std::uint64_t frame_iterations, std::uint32_t frame_bytes,
                              std::uint32_t frames_per_transfer) {
   const std::size_t capacity =
@@ -146,7 +151,9 @@ std::uint64_t BenchRoundTrip(std::uint64_t frame_iterations, std::uint32_t frame
     if (packed == 0) {
       break;
     }
-    ClobberMemory();  // see the explanation in BenchEncode: prevents the memcpy from being eliminated across iterations
+    // see the explanation in BenchEncode: prevents the memcpy from being eliminated across
+    // iterations
+    ClobberMemory();
 
     rndis::PacketMessageReader reader(std::span<const std::byte>{transfer.data(), transfer_bytes},
                                      rndis::kDefaultMtu + rndis::kEthernetHeaderBytes);
@@ -164,42 +171,44 @@ std::uint64_t BenchRoundTrip(std::uint64_t frame_iterations, std::uint32_t frame
 void RegisterRndisBenchmarks(Runner& runner) {
   constexpr std::uint64_t kFrameOps = 1'000'000;
 
-  // The effect of aggregation level on per-frame cost -- this is the basis of the --max-transfer-kb tuning knob.
+  // The effect of aggregation level on per-frame cost; this is the basis of the --max-transfer-kb
+  // tuning knob.
   for (const std::uint32_t per_transfer : {1U, 4U, 10U}) {
-    runner.Add("RNDIS 编码",
-               std::format("1514 字节 × 每传输 {} 帧", per_transfer),
+    runner.Add("RNDIS encode", std::format("1514 bytes × {} frames per transfer", per_transfer),
                Config{.ops_per_round = kFrameOps, .bytes_per_op = kFullFrameBytes},
                [per_transfer](std::uint64_t n) {
                  return BenchEncode(n, kFullFrameBytes, per_transfer, 1);
                });
   }
-  runner.Add("RNDIS 编码", "64 字节 × 每传输 10 帧",
+  runner.Add("RNDIS encode", "64 bytes × 10 frames per transfer",
              Config{.ops_per_round = kFrameOps, .bytes_per_op = kSmallFrameBytes},
              [](std::uint64_t n) { return BenchEncode(n, kSmallFrameBytes, 10, 1); });
-  // The alignment requirement (PacketAlignmentFactor) introduces extra memset and MessageLength backfilling.
-  runner.Add("RNDIS 编码", "1514 字节 × 每传输 10 帧 × 对齐 128",
+  // The alignment requirement (PacketAlignmentFactor) introduces extra memset and MessageLength
+  // backfilling.
+  runner.Add("RNDIS encode", "1514 bytes × 10 frames per transfer × 128-byte alignment",
              Config{.ops_per_round = kFrameOps, .bytes_per_op = kFullFrameBytes},
              [](std::uint64_t n) { return BenchEncode(n, kFullFrameBytes, 10, 128); });
 
-  // Decoding deliberately **does not fill bytes_per_op** (so the throughput column shows "-"): the decoder is **zero-copy**,
-  // it only parses headers and returns views pointing into the transfer buffer, moving not a single byte. Computing "Gbps" for it
-  // would give absurd numbers in the tens of thousands, not comparable with the encoding's throughput -- on the encoding side memcpy really happens.
+  // Decoding **does not fill bytes_per_op** (so the throughput column shows "-"): the decoder is
+  // **zero-copy**, it only parses headers and returns views pointing into the transfer buffer,
+  // moving not a single byte. Computing "Gbps" for it would give absurd numbers in the tens of
+  // thousands, not comparable with the encoding's throughput; on the encoding side memcpy really
+  // happens.
   for (const std::uint32_t per_transfer : {1U, 4U, 10U}) {
-    runner.Add("RNDIS 解码（零拷贝）",
-               std::format("1514 字节 × 每传输 {} 帧", per_transfer),
-               Config{.ops_per_round = kFrameOps},
-               [per_transfer](std::uint64_t n) {
+    runner.Add("RNDIS decode (zero-copy)",
+               std::format("1514 bytes × {} frames per transfer", per_transfer),
+               Config{.ops_per_round = kFrameOps}, [per_transfer](std::uint64_t n) {
                  return BenchDecode(n, kFullFrameBytes, per_transfer);
                });
   }
-  runner.Add("RNDIS 解码（零拷贝）", "64 字节 × 每传输 10 帧",
+  runner.Add("RNDIS decode (zero-copy)", "64 bytes × 10 frames per transfer",
              Config{.ops_per_round = kFrameOps},
              [](std::uint64_t n) { return BenchDecode(n, kSmallFrameBytes, 10); });
 
-  runner.Add("RNDIS 编解码往返", "1514 字节 × 每传输 10 帧",
+  runner.Add("RNDIS encode/decode round trip", "1514 bytes × 10 frames per transfer",
              Config{.ops_per_round = kFrameOps, .bytes_per_op = kFullFrameBytes},
              [](std::uint64_t n) { return BenchRoundTrip(n, kFullFrameBytes, 10); });
-  runner.Add("RNDIS 编解码往返", "64 字节 × 每传输 10 帧",
+  runner.Add("RNDIS encode/decode round trip", "64 bytes × 10 frames per transfer",
              Config{.ops_per_round = kFrameOps, .bytes_per_op = kSmallFrameBytes},
              [](std::uint64_t n) { return BenchRoundTrip(n, kSmallFrameBytes, 10); });
 }

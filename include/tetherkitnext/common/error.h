@@ -1,11 +1,13 @@
 // Unified error representation and propagation utilities.
 //
 // Layering principle (consistent across the whole project):
-//   * Initialization path / control path -- propagate errors with Result<T>; the error object carries the source domain,
-//     the raw error code and a human-readable context string, making it possible to translate "libusb returned -3" into
-//     "failed to claim the RNDIS data interface: LIBUSB_ERROR_ACCESS (root required)".
-//   * Data hot path -- **never** use this header. The std::string inside Result<T> allocates heap memory,
-//     which is unacceptable at 25k~80k pps. The hot path expresses failures with return counts + atomic statistics counters.
+//   * Initialization path / control path: propagate errors with Result<T>; the error object carries
+//     the source domain, the raw error code and a human-readable context string, making it possible
+//     to translate "libusb returned -3" into "failed to claim the RNDIS data interface:
+//     LIBUSB_ERROR_ACCESS (root required)".
+//   * Data hot path: **never** use this header. The std::string inside Result<T> allocates heap
+//     memory, which is unacceptable at 25k~80k pps. The hot path expresses failures with return
+//     counts + atomic statistics counters.
 #pragma once
 
 #include <cerrno>
@@ -22,7 +24,8 @@ namespace detail {
 /// The separator in "outer cause <separator> inner cause", which changes with the current language.
 ///
 /// Forward-declared here (implemented in common/i18n.cc) rather than including i18n.h directly:
-/// error.h is included by the whole project, and making it drag in <format> and the entire message table is not worthwhile.
+/// error.h is included by the whole project, and making it drag in <format> and the entire message
+/// table is not worthwhile.
 [[nodiscard]] std::string_view ContextSeparator() noexcept;
 
 }  // namespace detail
@@ -37,8 +40,9 @@ enum class ErrorDomain : std::uint8_t {
 
 /// A complete description of a failure.
 ///
-/// Deliberately a value type rather than an exception: the vast majority of this project's errors are "expected environment problems"
-/// (no device plugged in, no root, a kernel driver holding the interface); callers always have to handle them, so they should not propagate via exceptions.
+/// A value type rather than an exception: the vast majority of this project's errors are "expected
+/// environment problems" (no device plugged in, no root, a kernel driver holding the interface);
+/// callers always have to handle them, so they should not propagate via exceptions.
 class Error {
  public:
   Error() = default;
@@ -72,13 +76,15 @@ class Error {
   /// Appends a layer of context to an existing error, forming an "outer cause: inner cause" chain.
   /// Usage: `return std::unexpected(std::move(e).WithContext(Tr(Msg::kNetOpenBpfFailed)));`
   ///
-  /// The separator changes with the language (a full-width colon in Chinese, ": " in English), so it cannot be hard-coded here.
+  /// The separator changes with the language (a full-width colon in Chinese, ": " in English), so
+  /// it cannot be hard-coded here.
   [[nodiscard]] Error WithContext(std::string_view outer) && {
     context_ = std::string{outer} + std::string{detail::ContextSeparator()} + context_;
     return std::move(*this);
   }
 
-  /// Renders a readable string like `failed to claim data interface [libusb: LIBUSB_ERROR_ACCESS(-3)]`.
+  /// Renders a readable string like `failed to claim data interface [libusb:
+  /// LIBUSB_ERROR_ACCESS(-3)]`.
   [[nodiscard]] std::string ToString() const;
 
  private:
@@ -104,7 +110,8 @@ inline Status Ok() noexcept {
 
 namespace detail {
 
-// Used to generate unique temporary variable names, avoiding variable shadowing during macro expansion.
+// Used to generate unique temporary variable names, avoiding variable shadowing during macro
+// expansion.
 #define TETHERKITNEXT_CONCAT_INNER(a, b) a##b
 #define TETHERKITNEXT_CONCAT(a, b) TETHERKITNEXT_CONCAT_INNER(a, b)
 #define TETHERKITNEXT_UNIQUE(base) TETHERKITNEXT_CONCAT(base, __LINE__)
@@ -126,7 +133,8 @@ namespace detail {
 ///
 /// Usage: `TETHERKITNEXT_ASSIGN_OR_RETURN(auto fd, OpenBpfDevice());`
 ///
-/// `decl` is a declaration rather than an expression and cannot be parenthesized, so the macro-parentheses check is exempted here.
+/// `decl` is a declaration rather than an expression and cannot be parenthesized, so the
+/// macro-parentheses check is exempted here.
 // NOLINTNEXTLINE(bugprone-macro-parentheses)
 #define TETHERKITNEXT_ASSIGN_OR_RETURN(decl, expr)                              \
   auto TETHERKITNEXT_UNIQUE(tk_result_) = (expr);                               \

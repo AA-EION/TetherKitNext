@@ -1,8 +1,9 @@
 // In-memory RNDIS control channel, for driving the state machine offline.
 //
-// It plays the "device" side: accepts requests sent by the host, replies with responses according to a script, and can also proactively insert
-// INDICATE_STATUS and device-initiated KEEPALIVE -- exactly the paths that are extremely hard to reproduce on real hardware
-// yet the easiest to get wrong.
+// It plays the "device" side: accepts requests sent by the host, replies with responses according
+// to a script, and can also proactively insert INDICATE_STATUS and device-initiated KEEPALIVE;
+// exactly the paths that are extremely hard to reproduce on real hardware yet the easiest to get
+// wrong.
 #pragma once
 
 #include <cstddef>
@@ -36,7 +37,7 @@ class MockControlChannel final : public rndis::ControlChannel {
     if (send_failure_countdown_ > 0) {
       --send_failure_countdown_;
       if (send_failure_countdown_ == 0) {
-        return std::unexpected(Error::Generic("mock：按测试设置让发送失败"));
+        return std::unexpected(Error::Generic("mock: send failure injected by the test"));
       }
     }
     sent_messages_.emplace_back(message.begin(), message.end());
@@ -53,11 +54,12 @@ class MockControlChannel final : public rndis::ControlChannel {
     if (receive_failure_countdown_ > 0) {
       --receive_failure_countdown_;
       if (receive_failure_countdown_ == 0) {
-        return std::unexpected(Error::Generic("mock：按测试设置让接收失败"));
+        return std::unexpected(Error::Generic("mock: receive failure injected by the test"));
       }
     }
     if (pending_responses_.empty()) {
-      // Consistent with a real device: return empty when there is no response (on real hardware it is 1 byte of 0x00).
+      // Consistent with a real device: return empty when there is no response (on real hardware it
+      // is 1 byte of 0x00).
       return std::span<const std::byte>{};
     }
     current_response_ = std::move(pending_responses_.front());
@@ -68,8 +70,8 @@ class MockControlChannel final : public rndis::ControlChannel {
   [[nodiscard]] rndis::NotificationResult WaitForNotification(
       std::uint32_t timeout_millis) override {
     ++notification_call_count_;
-    // Record it for regression tests to assert: **any pass of 0 is a bug** --
-    // on darwin libusb a timeout=0 means wait forever, which would hang the control thread permanently.
+    // Record it for regression tests to assert: **any pass of 0 is a bug**; on darwin libusb a
+    // timeout=0 means wait forever, which would hang the control thread permanently.
     notification_timeouts_.push_back(timeout_millis);
     if (!has_interrupt_endpoint_) {
       return rndis::NotificationResult::kNotSupported;
@@ -138,7 +140,8 @@ class MockControlChannel final : public rndis::ControlChannel {
     return count;
   }
 
-  /// Finds the first SET message the host sent whose OID equals the given value; returns its LE32 payload.
+  /// Finds the first SET message the host sent whose OID equals the given value; returns its LE32
+  /// payload.
   [[nodiscard]] bool FindSetUint32(rndis::Oid oid, std::uint32_t& out_value,
                                    std::size_t skip = 0) const {
     for (const std::vector<std::byte>& message : sent_messages_) {
@@ -164,7 +167,8 @@ class MockControlChannel final : public rndis::ControlChannel {
 
   [[nodiscard]] std::uint32_t ReceiveCallCount() const noexcept { return receive_call_count_; }
 
-  /// The timeout values received by all WaitForNotification calls so far. Used to assert that 0 is never passed.
+  /// The timeout values received by all WaitForNotification calls so far. Used to assert that 0 is
+  /// never passed.
   [[nodiscard]] const std::vector<std::uint32_t>& NotificationTimeouts() const noexcept {
     return notification_timeouts_;
   }
@@ -176,7 +180,7 @@ class MockControlChannel final : public rndis::ControlChannel {
   void ClearSentMessages() { sent_messages_.clear(); }
 
  private:
-  std::string description_ = "mock 设备";
+  std::string description_ = "mock device";
   RequestHandler request_handler_;
 
   std::vector<std::vector<std::byte>> sent_messages_;
@@ -314,7 +318,8 @@ class MockControlChannel final : public rndis::ControlChannel {
   return message;
 }
 
-/// Takes the RequestId from a request sent by the host (QUERY/SET/INITIALIZE/KEEPALIVE all have it at offset 8).
+/// Takes the RequestId from a request sent by the host (QUERY/SET/INITIALIZE/KEEPALIVE all have it
+/// at offset 8).
 [[nodiscard]] inline std::uint32_t RequestIdOf(std::span<const std::byte> request) {
   if (request.size() < 12) {
     return 0;
@@ -332,7 +337,8 @@ class MockControlChannel final : public rndis::ControlChannel {
 
 /// The request handling logic of a "well-behaved Android device".
 ///
-/// Covers all OIDs the startup sequence needs, and replies NOT_SUPPORTED to any unknown OID (as real hardware does too).
+/// Covers all OIDs the startup sequence needs, and replies NOT_SUPPORTED to any unknown OID (as
+/// real hardware does too).
 [[nodiscard]] inline MockControlChannel::RequestHandler MakeWellBehavedDevice(
     const rndis::MacAddress& mac, std::uint32_t max_transfer_size = 2048,
     std::uint32_t max_packets = 1, std::uint32_t alignment_factor = 0) {

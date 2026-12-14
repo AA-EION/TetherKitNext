@@ -1,10 +1,11 @@
 import SwiftUI
 import TetherKitNextIPC
+import TetherKitNextUIModel
 
 /// The main status card: the visual and operational focus of the entire UI.
 ///
-/// Answers three questions within one screen: is it connected now, through which NIC, and with what IP.
-/// All other details go into the cards below -- users spend ninety percent of their time looking only at this block.
+/// Answers three questions within one screen: is it connected now, through which interface, and with what IP.
+/// All other details go into the cards below; users spend most of their time looking only at this block.
 struct StatusHeroCard: View {
     @Bindable var model: AppModel
 
@@ -12,8 +13,9 @@ struct StatusHeroCard: View {
 
     var body: some View {
         // The hero is status chrome, not content: it floats on Liquid Glass
-        // tinted with the connection state. Connect/Disconnect lives in the
-        // toolbar (ConnectButton) so it is reachable from every page.
+        // tinted with the connection state. Connect/Disconnect is here as the
+        // obvious primary action and also in the toolbar (ConnectButton) so it
+        // stays reachable from every page.
         HStack(alignment: .center, spacing: Design.Spacing.large) {
             StatusRing(status: model.status, accent: accent)
 
@@ -23,6 +25,9 @@ struct StatusHeroCard: View {
                 addressLine
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            ConnectButton(model: model, hasKeyboardShortcut: false)
+                .controlSize(.large)
         }
         .padding(Design.Spacing.large)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -32,7 +37,7 @@ struct StatusHeroCard: View {
 
     private var headline: some View {
         HStack(spacing: Design.Spacing.small) {
-            Text(Design.statusLabel(for: model.status))
+            Text(model.statusLabel)
                 .font(.system(.title2, design: .rounded).weight(.semibold))
 
             if model.status.runState == .running {
@@ -47,12 +52,8 @@ struct StatusHeroCard: View {
 
     @ViewBuilder
     private var subline: some View {
-        if model.status.runState == .failed, !model.status.fatalMessage.isEmpty {
-            Text(model.status.fatalMessage)
-                .font(.callout)
-                .foregroundStyle(.red)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+        if let failure = model.lastFailure, model.status.runState != .running, !model.status.runState.isTransitional {
+            FailureBanner(failure: failure, style: .leading) { model.dismissFailure() }
         } else if !model.status.deviceDescription.isEmpty {
             Text(deviceSummary)
                 .font(.callout)
@@ -113,8 +114,9 @@ struct StatusHeroCard: View {
 
 /// The status ring.
 ///
-/// While running the outer ring rotates slowly and the inner ring breathes -- this is the only animation on the UI, used to express "it is alive
-/// and working". All other states are static, to avoid wasting attention on animations that carry no information.
+/// While running the outer ring rotates slowly and the inner ring breathes. This is the only animation in the
+/// UI and expresses "it is alive and working". All other states are static, to avoid spending attention on
+/// animation that carries no information.
 private struct StatusRing: View {
     let status: SessionStatus
     let accent: Color

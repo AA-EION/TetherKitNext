@@ -1,4 +1,4 @@
-# src -- feature modules
+# src: feature modules
 #
 # The dependency direction is strictly one-way; reverse or circular dependencies are forbidden:
 #
