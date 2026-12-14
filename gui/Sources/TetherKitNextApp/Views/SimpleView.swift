@@ -14,7 +14,7 @@ import TetherKitNextUIModel
 ///     to the detailed view when no address can be suggested),
 ///   * auto-connect holding back because the Mac is already online,
 ///   * a pending app update or background-component restart (dot on the gear),
-///   * after a feature update, a one-line, dismissible support link (`SupportFooter`).
+///   * after an update, a one-line, dismissible support link (`SupportFooter`).
 struct SimpleView: View {
     @Bindable var model: AppModel
     let requestHelperUpdate: () -> Void

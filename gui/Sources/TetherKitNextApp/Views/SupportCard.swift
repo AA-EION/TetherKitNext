@@ -60,7 +60,7 @@ struct SupportCard: View {
     }
 }
 
-/// The simple layout's version: one line, shown only after a feature update.
+/// The simple layout's version: one line, shown only after an update.
 struct SupportFooter: View {
     var model: AppModel
 

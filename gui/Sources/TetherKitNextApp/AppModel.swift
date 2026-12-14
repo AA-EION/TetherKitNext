@@ -685,12 +685,12 @@ final class AppModel {
         supportAppearance = supportPrompt.appearance(currentVersion: UpdateChecker.currentVersion)
     }
 
-    /// The card's ✕: hidden until the next feature release.
+    /// The card's ✕: hidden until the next update.
     func dismissSupportPrompt() {
         updateSupportPrompt { $0.dismiss(currentVersion: UpdateChecker.currentVersion) }
     }
 
-    /// Opens the donation page. From the card, this also puts the card away for this release.
+    /// Opens the donation page. From the card, this also puts the card away until the next update.
     func openDonationPage(fromCard: Bool = false) {
         NSWorkspace.shared.open(Vendor.donationURL)
         if fromCard { dismissSupportPrompt() }

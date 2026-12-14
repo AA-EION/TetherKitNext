@@ -325,8 +325,8 @@ enum UISnapshotRenderer {
                   content: { model in
                       AnyView(SimpleSettingsSheet(model: model, requestHelperUpdate: {}))
                   }),
-            simple("19-simple-after-update", "After a feature update",
-                   "One dismissible support line; only after an update to a new feature release.",
+            simple("19-simple-after-update", "After an update",
+                   "One dismissible support line, shown after every update.",
                    UISnapshotState(devices: [pixel], support: .afterUpdate(version: "1.3.0"))),
 
             // Detailed
@@ -346,7 +346,7 @@ enum UISnapshotRenderer {
                      "Failure banner with Dismiss.", failed),
             detailed("25-detailed-support", "Overview: support card",
                      "Small card at the bottom once the app has connected; the ✕ hides it until the next "
-                         + "feature release.",
+                         + "update.",
                      supported),
             detailed("26-detailed-device", "Device page", "Device choice and advanced options.",
                      pane: .device, running),

@@ -4,14 +4,6 @@ import XCTest
 
 /// The support card must stay a quiet, dismissible note, never a recurring nag.
 final class SupportPromptTests: XCTestCase {
-    func testFeatureReleaseIgnoresPatchAndPrerelease() {
-        XCTAssertEqual(SupportPrompt.featureRelease(of: "1.3.0"), "1.3")
-        XCTAssertEqual(SupportPrompt.featureRelease(of: "1.3.2-beta.1"), "1.3")
-        XCTAssertEqual(SupportPrompt.featureRelease(of: "2.0"), "2.0")
-        XCTAssertNil(SupportPrompt.featureRelease(of: "dev"))
-        XCTAssertNil(SupportPrompt.featureRelease(of: nil))
-    }
-
     func testNewInstallWaitsForFirstConnection() {
         var prompt = SupportPrompt()
         prompt.launched(version: "1.3.0", existingInstall: false)
@@ -26,7 +18,7 @@ final class SupportPromptTests: XCTestCase {
         XCTAssertEqual(prompt.appearance(currentVersion: "1.3.0"), .afterUpdate(version: "1.3.0"))
     }
 
-    func testDismissHidesUntilNextFeatureRelease() {
+    func testDismissHidesUntilNextUpdate() {
         var prompt = SupportPrompt()
         prompt.launched(version: "1.3.0", existingInstall: false)
         prompt.connected()
@@ -37,14 +29,15 @@ final class SupportPromptTests: XCTestCase {
         XCTAssertEqual(prompt.appearance(currentVersion: "1.3.0"), .hidden)
 
         prompt.launched(version: "1.3.1", existingInstall: false)
-        XCTAssertEqual(prompt.appearance(currentVersion: "1.3.1"), .hidden, "patch releases never bring it back")
+        XCTAssertEqual(prompt.appearance(currentVersion: "1.3.1"), .afterUpdate(version: "1.3.1"),
+                       "every update brings it back, patch releases included")
 
-        prompt.launched(version: "1.4.0", existingInstall: false)
-        XCTAssertEqual(prompt.appearance(currentVersion: "1.4.0"), .afterUpdate(version: "1.4.0"))
-
-        prompt.dismiss(currentVersion: "1.4.0")
-        XCTAssertEqual(prompt.appearance(currentVersion: "1.4.0"), .hidden)
+        prompt.dismiss(currentVersion: "1.3.1")
+        XCTAssertEqual(prompt.appearance(currentVersion: "1.3.1"), .hidden)
         XCTAssertNil(prompt.updatedTo)
+
+        prompt.launched(version: "1.4.0-beta.1", existingInstall: false)
+        XCTAssertEqual(prompt.appearance(currentVersion: "1.4.0-beta.1"), .afterUpdate(version: "1.4.0-beta.1"))
     }
 
     func testSameVersionRelaunchIsNotAnUpdate() {
@@ -71,7 +64,7 @@ final class SupportPromptTests: XCTestCase {
         let store = SupportPromptStore(defaults: defaults)
         XCTAssertEqual(store.load(), SupportPrompt())
 
-        let prompt = SupportPrompt(dismissedRelease: "1.3", lastLaunchedVersion: "1.3.1", updatedTo: nil,
+        let prompt = SupportPrompt(dismissedVersion: "1.3.0", lastLaunchedVersion: "1.3.1", updatedTo: nil,
                                    hasConnected: true)
         store.save(prompt)
         XCTAssertEqual(store.load(), prompt)
