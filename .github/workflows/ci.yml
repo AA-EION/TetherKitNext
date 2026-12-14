@@ -196,9 +196,9 @@ jobs:
   # ----------------------------------------------------------------------------
   # The shipping build: universal C++ + Swift, app bundle, DMG.
   #
-  # Signed + notarized when the repository has signing secrets and the run is
-  # not from a fork's pull request (GitHub withholds secrets there); otherwise
-  # ad-hoc signed so the pipeline is still fully exercised.
+  # Always ad-hoc signed: signing keys exist only in the protected `release`
+  # environment, which release.yml alone uses. The pipeline is still fully
+  # exercised.
   # ----------------------------------------------------------------------------
   package:
     name: Universal app + DMG
@@ -225,19 +225,11 @@ jobs:
           sudo xcode-select -s "${latest}"
           xcodebuild -version; swift --version
 
-      - name: Import signing certificate
-        if: github.event_name != 'pull_request'
-        env:
-          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
-        run: ./scripts/ci-import-certificate.sh
-
+      # Ad-hoc signed: the Developer ID and notary keys live in the protected
+      # `release` environment, which only release.yml uses (AGENTS.md section 9).
       - name: Build, test, package
         env:
           TETHERKITNEXT_BUILD_NUMBER: ${{ github.run_number }}
-          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
-          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
         run: ./scripts/build-release.sh
 
       - name: Swift unit tests
@@ -473,8 +465,8 @@ jobs:
   # Optional: publish the tested DMG as a prerelease (manual runs only).
   #
   # Uses exactly the artifact the package job built and the Intel job installed
-  # and ran. It is ad-hoc signed unless signing secrets exist; signed,
-  # notarized stable releases go through release.yml.
+  # and ran. It is ad-hoc signed; signed, notarized releases (and signed
+  # prereleases) go through release.yml.
   # ----------------------------------------------------------------------------
   publish-prerelease:
     name: Publish prerelease ${{ inputs.prerelease_tag }}

@@ -8,7 +8,8 @@
 # GitHub *prerelease*. Prereleases may be built without signing secrets: the
 # DMG is then ad-hoc signed and not notarized, and only the DMG is uploaded.
 #
-# Stable tags require these repository secrets and refuse to publish without
+# Stable tags require these secrets, stored in the protected `release`
+# environment (Settings > Environments; required reviewer), and refuse to publish without
 # them (an unsigned DMG is blocked by Gatekeeper on every user's Mac):
 #   MACOS_CERTIFICATE_P12        base64 of "Developer ID Application" cert + key (.p12)
 #   MACOS_CERTIFICATE_PASSWORD   .p12 export password
@@ -18,7 +19,7 @@
 #
 # Self-update (Sparkle). Optional; without them the app stays check-only:
 #   SPARKLE_ED_PRIVATE_KEY       secret: EdDSA private key (`generate_keys -x <file>`)
-#   SPARKLE_ED_PUBLIC_KEY        repository *variable*: the matching public key
+#   SPARKLE_ED_PUBLIC_KEY        *variable* (repository or environment): the matching public key
 # With both, the build embeds the public key and stable releases also publish
 # appcast.xml (releases/latest/download/appcast.xml is the app's feed). The job
 # verifies the signature with the key inside the built app before publishing.
@@ -49,6 +50,9 @@ jobs:
     name: Build and publish ${{ inputs.tag || github.ref_name }}
     runs-on: macos-26
     timeout-minutes: 90
+    # The signing and Sparkle secrets live in this protected environment: each run
+    # waits for a required reviewer, so no other workflow or branch can read them.
+    environment: release
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:

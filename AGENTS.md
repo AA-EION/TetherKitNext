@@ -462,7 +462,7 @@ ctest --test-dir build -R common.i18n --output-on-failure
 | `SPARKLE_ED_PRIVATE_KEY` | secret | self-update | Sparkle EdDSA private key (export of `generate_keys -x`) |
 | `SPARKLE_ED_PUBLIC_KEY` | **variable** (not secret) | self-update | the matching public key, base64 |
 
-Check what already exists before creating anything: `gh secret list` and `gh variable list`. **Never overwrite an existing `SPARKLE_ED_*` value** without the maintainer's explicit approval: replacing the key pair strands every installed copy (they would reject all future updates and need a manual download).
+Secrets live in the protected **`release` environment** (Settings › Environments; the maintainer is a required reviewer, so every release run waits for approval and no other workflow can read them). Check what already exists before creating anything: `gh secret list --env release` and `gh variable list`. **Never overwrite an existing `SPARKLE_ED_*` value** without the maintainer's explicit approval: replacing the key pair strands every installed copy (they would reject all future updates and need a manual download).
 
 ### 9.2 One-time Sparkle key setup
 
@@ -476,7 +476,7 @@ Check what already exists before creating anything: `gh secret list` and `gh var
    ```bash
    umask 077
    gui/.build/artifacts/sparkle/Sparkle/bin/generate_keys -x "$TMPDIR/sparkle_private_key"
-   gh secret set SPARKLE_ED_PRIVATE_KEY --repo AA-EION/TetherKitNext < "$TMPDIR/sparkle_private_key"
+   gh secret set SPARKLE_ED_PRIVATE_KEY --env release --repo AA-EION/TetherKitNext < "$TMPDIR/sparkle_private_key"
    rm -P "$TMPDIR/sparkle_private_key"
    gh variable set SPARKLE_ED_PUBLIC_KEY --repo AA-EION/TetherKitNext --body "<public key printed in step 2>"
    ```

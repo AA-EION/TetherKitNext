@@ -91,12 +91,14 @@ final class SoftwareUpdater {
             _ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState
         ) {
             let version = update.displayVersionString
+            // Only the callback (a main-actor function, so Sendable) crosses into the main-actor block, not self.
+            let found = onScheduledUpdateFound
             MainActor.assumeIsolated {
                 if handleShowingUpdate {
                     // In menu-bar-only mode the app is not active; bring the dialog to the front.
                     NSApp.activate()
                 } else {
-                    onScheduledUpdateFound?(version)
+                    found?(version)
                 }
             }
         }
