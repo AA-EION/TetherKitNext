@@ -17,32 +17,42 @@ import TetherKitNextUIModel
 ///   * after an update, a one-line, dismissible support link (`SupportFooter`).
 ///
 /// It should feel alive without costing anything while hidden: the light around the button takes the state's color
-/// and, while connected, brightens with the traffic; the window carries a faint wash of the same color; a small
-/// card shows both speeds, the last minute of traffic and the session time.
+/// and, while connected, brightens with the traffic; the window carries a faint wash of the same color; the state
+/// sits in a contrasting panel along the bottom (at least a third of the window), which while connected also shows
+/// both speeds, the last minute of traffic and the session time. The title bar holds the app name and the gear.
 struct SimpleView: View {
     @Bindable var model: AppModel
     let requestHelperUpdate: () -> Void
     @State private var showingSettings = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
-    static let windowSize = CGSize(width: 380, height: 460)
+    /// Content size; the title bar with the gear sits on top of it.
+    static let windowSize = CGSize(width: 380, height: 480)
 
     private var runState: RunState { model.status.runState }
     private var isRunning: Bool { runState == .running }
 
     var body: some View {
-        VStack(spacing: Design.Spacing.large) {
-            // Equal springs center the group; the minimum keeps clear of the
-            // transparent title bar and the gear.
-            Spacer(minLength: 28)
-            deviceChip
-            PowerButton(model: model)
-                .background { StateGlow(color: mood.color, intensity: mood.intensity) }
-            statusBlock
-            Spacer(minLength: 28)
+        VStack(spacing: 0) {
+            // The device and the button share the space above the status panel.
+            VStack(spacing: Design.Spacing.medium) {
+                Spacer(minLength: 0)
+                deviceChip
+                PowerButton(model: model)
+                    .background { StateGlow(color: mood.color, intensity: mood.intensity) }
+                Spacer(minLength: 0)
+                // A failure fills the panel, so the support line waits until it is dismissed.
+                if model.lastFailure == nil {
+                    SupportFooter(model: model)
+                }
+            }
+            .padding(.horizontal, Design.Spacing.large)
+            .padding(.vertical, Design.Spacing.small)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            statusPanel
         }
-        .padding(.horizontal, Design.Spacing.large)
-        .padding(.bottom, Design.Spacing.large)
         .frame(width: Self.windowSize.width, height: Self.windowSize.height)
         .background {
             // The window takes on a faint wash of the state color, so the state reads from across the room.
@@ -51,16 +61,12 @@ struct SimpleView: View {
                 .ignoresSafeArea()
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.8), value: mood)
-        .overlay(alignment: .topTrailing) { gearButton }
-        .overlay(alignment: .bottom) {
-            // Below the centered group's minimum spacing, so it never covers the status; a failure banner is
-            // taller, so the line waits until it is dismissed.
-            if model.lastFailure == nil {
-                SupportFooter(model: model)
-                    .padding(.bottom, Design.Spacing.small)
-            }
-        }
         .animation(.smooth(duration: 0.25), value: model.supportAppearance)
+        // The window title is the app's name; without one it would keep the last detailed-layout page title.
+        .navigationTitle(Text(verbatim: "TetherKitNext"))
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) { gearButton }
+        }
         .sheet(isPresented: $showingSettings) {
             SimpleSettingsSheet(model: model, requestHelperUpdate: requestHelperUpdate)
         }
@@ -103,11 +109,6 @@ struct SimpleView: View {
                      detail: isRunning ? L(.simpleDeviceConnected) : nil, tint: .green)
             } else if model.devices.isEmpty {
                 plugInIllustration
-                Text(L(.simpleNoDeviceHint))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
             } else if model.devices.count == 1, let device = model.devices.first {
                 chip(icon: "iphone", title: device.displayName,
                      detail: L(.simpleDeviceReady), tint: .accentColor)
@@ -191,23 +192,53 @@ struct SimpleView: View {
 
     // MARK: Status
 
+    /// The state, in a panel along the bottom (at least a third of the window) filled with a color that
+    /// contrasts with the window: a deep shade of the state color, or with no device the inverse of the
+    /// window (dark in light mode, light in dark mode). The panel forces the matching color scheme, so its
+    /// text and controls stay readable (white on the deep shades, at least 4.5:1).
+    private var statusPanel: some View {
+        let style = panelStyle
+        return VStack(spacing: Design.Spacing.small) {
+            Spacer(minLength: 0)
+            statusBlock
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Design.Spacing.large)
+        .padding(.vertical, Design.Spacing.medium)
+        .frame(maxWidth: .infinity, minHeight: Self.windowSize.height / 3)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(style.color,
+                    in: UnevenRoundedRectangle(topLeadingRadius: Design.Radius.hero,
+                                               topTrailingRadius: Design.Radius.hero, style: .continuous))
+        .environment(\.colorScheme, style.scheme)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: style.color)
+    }
+
+    private var panelStyle: (color: Color, scheme: ColorScheme) {
+        if runState.isTransitional || model.isStartingSession {
+            return (Design.panelOrange, .dark)
+        }
+        if isRunning { return (Design.connectedGreen, .dark) }
+        if model.lastFailure != nil { return (Design.panelRed, .dark) }
+        if !model.devices.isEmpty { return (Design.panelBlue, .dark) }
+        return colorScheme == .dark ? (Color(white: 0.9), .light) : (Color(white: 0.16), .dark)
+    }
+
     @ViewBuilder
     private var statusBlock: some View {
         VStack(spacing: Design.Spacing.small) {
             if let failure = model.lastFailure, !isRunning, !runState.isTransitional {
-                FailureBanner(failure: failure, style: .centered) { model.dismissFailure() }
+                FailureBanner(failure: failure, style: .centered, iconTint: .primary) { model.dismissFailure() }
             } else {
-                HStack(spacing: Design.Spacing.tight) {
-                    Circle()
-                        .fill(Design.accent(for: runState))
-                        .frame(width: 9, height: 9)
-                    Text(model.statusLabel).font(.headline)
-                }
-                .accessibilityElement(children: .combine)
+                Label(model.statusLabel, systemImage: Design.statusSymbol(for: model.status))
+                    .font(.title3.weight(.semibold))
+                    .accessibilityElement(children: .combine)
 
                 if isRunning {
                     // The window is fixed-size: with an address hint below, only the speeds fit.
                     LiveTrafficCard(model: model, compact: showsAddressHint)
+                } else if model.devices.isEmpty, !runState.isTransitional {
+                    hint(L(.simpleNoDeviceHint))
                 }
             }
 
@@ -270,22 +301,17 @@ struct SimpleView: View {
 
     private var gearButton: some View {
         Button { showingSettings = true } label: {
+            // A toolbar item in the title bar, so the content starts right below it.
             Image(systemName: "gearshape")
-                .font(.title3)
-                .frame(minWidth: 28, minHeight: 28)
                 .overlay(alignment: .topTrailing) {
                     if needsAttention {
-                        Circle().fill(.red).frame(width: 8, height: 8)
+                        Circle().fill(.red).frame(width: 7, height: 7).offset(x: 3, y: -3)
                     }
                 }
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
         .help(L(.paneSettings))
         .accessibilityLabel(L(.paneSettings))
         .keyboardShortcut(",", modifiers: .command)
-        .padding(.top, 8)
-        .padding(.trailing, 10)
     }
 }
 
@@ -414,10 +440,10 @@ private struct LiveTrafficCard: View {
     var body: some View {
         VStack(spacing: Design.Spacing.tight) {
             HStack {
-                speed(model.throughput.receiveBitsPerSecond, symbol: "arrow.down", tint: .blue,
+                speed(model.throughput.receiveBitsPerSecond, symbol: "arrow.down", tint: .primary,
                       caption: L(.downstreamShort))
                 Spacer(minLength: Design.Spacing.small)
-                speed(model.throughput.transmitBitsPerSecond, symbol: "arrow.up", tint: .purple,
+                speed(model.throughput.transmitBitsPerSecond, symbol: "arrow.up", tint: .secondary,
                       caption: L(.upstreamShort))
             }
             if !compact {
@@ -436,8 +462,7 @@ private struct LiveTrafficCard: View {
         }
         .padding(.horizontal, Design.Spacing.medium)
         .padding(.vertical, Design.Spacing.small)
-        .frame(width: 280)
-        .glassSurface(cornerRadius: Design.Radius.control + 4)
+        .frame(maxWidth: 300)
     }
 
     private func speed(_ bitsPerSecond: Double, symbol: String, tint: Color, caption: String) -> some View {
@@ -454,7 +479,8 @@ private struct LiveTrafficCard: View {
     }
 }
 
-/// The last minute of traffic as two small area lines (down blue, up purple), scaled to the busiest sample.
+/// The last minute of traffic as two small area lines (down in the text color, up dimmer, so they read on the
+/// colored status panel), scaled to the busiest sample.
 private struct TrafficSparkline: View {
     let samples: [ThroughputSample]
 
@@ -464,8 +490,8 @@ private struct TrafficSparkline: View {
             let up = samples.map(\.transmitBitsPerSecond)
             let peak = max(down.max() ?? 0, up.max() ?? 0, 1)
             ZStack {
-                area(down, peak: peak, in: geometry.size, color: .blue)
-                area(up, peak: peak, in: geometry.size, color: .purple)
+                area(down, peak: peak, in: geometry.size, color: .primary)
+                area(up, peak: peak, in: geometry.size, color: .primary.opacity(0.5))
             }
         }
         .accessibilityHidden(true)

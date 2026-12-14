@@ -94,10 +94,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
                 UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: Self.fullFrameKey)
             }
             window.styleMask.remove(.resizable)
-            // A bare window: no title text or separator; the content runs up under the traffic lights (SimpleView
-            // keeps clear of them).
+            // A light window: transparent title bar without a separator, showing the app name and the gear
+            // (SimpleView's title and toolbar item); the content starts right below it.
             window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
+            window.titleVisibility = .visible
             window.titlebarSeparatorStyle = .none
             window.contentMinSize = SimpleView.windowSize
             let size = window.frameRect(forContentRect: NSRect(origin: .zero,

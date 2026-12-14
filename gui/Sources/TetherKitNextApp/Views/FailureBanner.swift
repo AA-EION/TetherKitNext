@@ -22,6 +22,8 @@ struct FailureBanner: View {
 
     let failure: SessionFailure
     var style: Style = .leading
+    /// The warning symbol's color; on a colored panel (the simple view's red status panel) the text color.
+    var iconTint: Color = .red
     let onDismiss: () -> Void
 
     @State private var showsDetails = false
@@ -33,7 +35,7 @@ struct FailureBanner: View {
         VStack(alignment: alignment, spacing: Design.Spacing.tight) {
             HStack(alignment: .firstTextBaseline, spacing: Design.Spacing.tight) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(iconTint)
                     .accessibilityHidden(true)
                 Text(failure.cause.headline)
                     .font(style == .menuBar ? .callout : .body)
