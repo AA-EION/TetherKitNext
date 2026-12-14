@@ -96,6 +96,11 @@ def norm(s: str) -> str:
 
 def main() -> int:
     base = sys.argv[1] if len(sys.argv) > 1 else 'HEAD'
+    if base != 'HEAD':
+        # Against a branch (origin/main), compare with the merge base, so changes that
+        # landed on that branch since this one forked are not reported as ours.
+        base = subprocess.run(['git', 'merge-base', base, 'HEAD'], capture_output=True, text=True,
+                              check=True).stdout.strip()
     files = subprocess.run(['git', 'diff', '--name-only', base, '--diff-filter=M'],
                            capture_output=True, text=True, check=True).stdout.split()
     bad = 0
@@ -109,7 +114,7 @@ def main() -> int:
         except subprocess.CalledProcessError:
             continue
         new = open(f, encoding='utf-8').read()
-        if f.endswith(C_EXT):
+        if f.endswith(C_EXT) or f.endswith(tuple(e + '.in' for e in C_EXT)):
             a, b = strip_c(old, f.endswith('.swift')), strip_c(new, f.endswith('.swift'))
         elif f.endswith(HASH_EXT) or 'CMakeLists' in f:
             a, b = strip_hash(old), strip_hash(new)

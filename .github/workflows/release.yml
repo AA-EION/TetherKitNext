@@ -134,7 +134,9 @@ jobs:
         if: steps.existing.outputs.exists != 'true'
         env:
           TETHERKITNEXT_BUILD_NUMBER: ${{ github.run_number }}
-          TETHERKITNEXT_SPARKLE_PUBLIC_KEY: ${{ steps.signing.outputs.sparkle == 'true' && vars.SPARKLE_ED_PUBLIC_KEY || '' }}
+          # Self-update only in Developer ID builds: Sparkle checks that an update is
+          # signed like the running app, which an ad-hoc test build cannot satisfy.
+          TETHERKITNEXT_SPARKLE_PUBLIC_KEY: ${{ steps.signing.outputs.sparkle == 'true' && steps.signing.outputs.signed == 'true' && vars.SPARKLE_ED_PUBLIC_KEY || '' }}
           NOTARY_KEY_ID: ${{ steps.signing.outputs.signed == 'true' && secrets.NOTARY_KEY_ID || '' }}
           NOTARY_ISSUER_ID: ${{ steps.signing.outputs.signed == 'true' && secrets.NOTARY_ISSUER_ID || '' }}
         run: ./scripts/build-release.sh

@@ -139,7 +139,8 @@ final class AppModel {
     /// A 2-second plug/unplug delay is imperceptible and cuts the overhead to a quarter.
     private static let deviceRefreshInterval: Duration = .seconds(2)
 
-    /// The number of throughput samples kept. 120 points x 500 ms = the last 60 seconds.
+    /// The number of throughput samples kept: one per poll, so the last 60 seconds while a window or the menu bar
+    /// panel is open (500 ms), longer while only the menu bar item polls (PollingPolicy).
     private static let historyCapacity = 120
 
     /// The number of log lines kept.
@@ -653,9 +654,8 @@ final class AppModel {
 
     /// Returns whether the app had preferences before this launch (an install that was used before).
     private func decideInterfaceStyle() -> Bool {
-        let hadPreferences = Bundle.main.bundleIdentifier
-            .flatMap { UserDefaults.standard.persistentDomain(forName: $0) }
-            .map { !$0.isEmpty } ?? false
+        let hadPreferences = InterfaceStylePreference.indicatesExistingInstall(
+            Bundle.main.bundleIdentifier.flatMap { UserDefaults.standard.persistentDomain(forName: $0) })
         interfaceStylePreference.migrateIfNeeded(hadPreferencesBefore: hadPreferences)
         interfaceStyle = interfaceStylePreference.style
         interfaceStyleAnnouncementPending = interfaceStylePreference.announcementPending

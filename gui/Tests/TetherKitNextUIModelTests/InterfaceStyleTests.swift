@@ -30,6 +30,23 @@ final class InterfaceStyleTests: XCTestCase {
         XCTAssertTrue(preference.announcementPending)
     }
 
+    func testSystemKeysDoNotMakeAnExistingInstall() {
+        XCTAssertFalse(InterfaceStylePreference.indicatesExistingInstall(nil))
+        XCTAssertFalse(InterfaceStylePreference.indicatesExistingInstall([:]))
+        // Written by AppKit and Sparkle during the first launch, before the check runs.
+        XCTAssertFalse(InterfaceStylePreference.indicatesExistingInstall([
+            "NSStatusItem Preferred Position Item-0": 812,
+            "NSStatusItem Visible Item-0": true,
+            "NSWindow Frame TetherKitNextMainWindow": "0 0 1000 720",
+            "SUHasLaunchedBefore": true,
+            "AppleLanguages": ["en"],
+        ]))
+        XCTAssertTrue(InterfaceStylePreference.indicatesExistingInstall([
+            "NSStatusItem Visible Item-0": true,
+            "TetherKitNextLanguagePreference": "en",
+        ]))
+    }
+
     func testDecisionIsMadeOnlyOnce() {
         let preference = InterfaceStylePreference(defaults: defaults)
         preference.migrateIfNeeded(hadPreferencesBefore: false)

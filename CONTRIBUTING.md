@@ -74,13 +74,10 @@ unnecessary macOS job delays other projects too. Our CI is built so that
 **nothing is checked less before a merge or a release**, but nothing runs that
 does not need to:
 
-| When | What runs on macOS |
-|---|---|
-| Docs-only change (Markdown, `docs/`) | Nothing |
-| Push to a **draft** pull request | Fast set: macOS 26 build, unit tests and `feth` ABI tests, plus the universal app and DMG (2 jobs) |
-| PR marked **ready for review**, pushes to it, `main`, weekly, manual runs | Full set: macOS 15, 26, 15-Intel and 27, Intel install test, macOS 27 GUI, ThreadSanitizer, CodeQL, clang-tidy (when C++ sources changed) |
-| DMG layout scripts changed | Plus the Finder DMG check |
-| `ui-snapshots` label or manual run | UI screenshots of both layouts |
+In short: docs-only changes run no macOS jobs, pushes to a **draft** pull
+request run a fast set of two, and the full set runs once a pull request is
+ready for review (and on `main`, weekly and on manual runs). The exact table is
+in [AGENTS.md section 10](AGENTS.md#10-ci--shared-macos-runner-policy-mandatory-always).
 
 What we ask of everyone, people and AI agents alike:
 

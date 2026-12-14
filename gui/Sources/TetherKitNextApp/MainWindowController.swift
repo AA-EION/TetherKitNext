@@ -15,8 +15,9 @@ import TetherKitNextUIModel
 /// keep working.
 ///
 /// Closing: `isReleasedWhenClosed = false`, so the red button, File ▸ Close (⌘W) and `close()` only order the
-/// window out. The SwiftUI view tree stays alive (cheap, and reopening is instant); AppDelegate's window
-/// notifications drop the app to the `.accessory` policy (menu-bar-only mode).
+/// window out. The SwiftUI view tree is dropped while the window is closed (AppModel.showsWindowContent, AGENTS.md
+/// pitfall 52) and rebuilt by `present()`; AppDelegate's window notifications drop the app to the `.accessory` policy
+/// (menu-bar-only mode).
 ///
 /// Size stability: `sizingOptions = [.minSize]` makes the hosting controller push only the content's minimum
 /// size into the window. By default it also publishes the preferred (intrinsic) size, and pages differ in
@@ -87,7 +88,11 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         guard compact != isCompact else { return }
         isCompact = compact
         if compact {
-            UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: Self.fullFrameKey)
+            // Only a detailed-sized frame is worth remembering. After a relaunch in the simple layout the autosaved
+            // frame is the small one, and saving it would replace the detailed frame from the earlier session.
+            if window.frame.width >= Design.Window.minWidth, window.frame.height >= Design.Window.minHeight {
+                UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: Self.fullFrameKey)
+            }
             window.styleMask.remove(.resizable)
             // A bare window: no title text or separator; the content runs up under the traffic lights (SimpleView
             // keeps clear of them).

@@ -85,11 +85,14 @@ or install.
 
 ### Updating
 
-TetherKitNext updates itself. When a new version is out, it shows what changed and asks
-before doing anything: **Install and Relaunch**, **Remind Me Later** or **Skip This Version**.
+Official releases update themselves. When a new version is out, TetherKitNext shows what
+changed and asks before doing anything: **Install and Relaunch**, **Remind Me Later** or **Skip This Version**.
 The download is checked against the project's signing key and Developer ID before it
 replaces the app, and the background component restarts with it (if a connection is active,
 it waits until you disconnect). You can also use **Check for Updates…** in the app menu.
+
+Test builds (pre-releases) and builds without the project's update key only tell you that a
+new version exists and open its download page.
 
 Coming from 1.2.0 or earlier, update once by hand: download the new .dmg and replace the app
 in Applications. If the background component is still running the old version,
@@ -210,8 +213,8 @@ adjusts:
   software; TetherKitNext provides the network link it expects.
 
 **Updates**: TetherKitNext checks this project's GitHub releases once a day. When there's a
-new version it asks you first, then downloads, verifies and installs it (see
-[Updating](#updating)). It never installs anything without your confirmation, and you can
+new version it asks you first; official releases then download, verify and install it (see
+[Updating](#updating)), other builds open the download page. It never installs anything without your confirmation, and you can
 turn the check off in Settings.
 
 ---

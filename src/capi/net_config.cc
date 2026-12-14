@@ -672,6 +672,13 @@ tk_result_t tk_net_apply(const char* interface_name, const tk_ip_config_t* confi
       return TK_ERR_INVALID_ARGUMENT;
   }
 
+  // A previous "route all traffic" configuration may have left the kernel default route on this
+  // interface behind configd's back (pitfall 43). When this configuration does not take the route,
+  // or failed to, hand it back to the primary service. No-op while this interface is the primary.
+  if (safe.mode != TK_IP_MODE_NONE && (!safe.set_default_route || !status)) {
+    tetherkitnext::capi::ReconcileSystemDefaultRoute(interface_name);
+  }
+
   if (!status) {
     FillError(out_error, status.error());
     return TK_ERR_FAILED;

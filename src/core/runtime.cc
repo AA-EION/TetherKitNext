@@ -46,6 +46,7 @@ Runtime::~Runtime() {
 // =============================================================================
 
 Status Runtime::Start() {
+  const std::lock_guard<std::mutex> lifecycle(lifecycle_mutex_);
   // A runtime is single-use. Starting after Stop() would spawn a control thread that the
   // already-stopped destructor never joins (std::terminate on a joinable std::thread).
   if (started_.load() || stopped_.load()) {
@@ -76,11 +77,14 @@ void Runtime::WaitUntilStopped() {
 }
 
 void Runtime::Stop() {
-  if (stopped_.exchange(true)) {
-    return;
-  }
-  if (!started_.load()) {
-    return;
+  {
+    const std::lock_guard<std::mutex> lifecycle(lifecycle_mutex_);
+    if (stopped_.exchange(true)) {
+      return;
+    }
+    if (!started_.load()) {
+      return;
+    }
   }
 
   // Set the shutdown flag and wake the control thread that may be sleeping.

@@ -320,6 +320,10 @@ class Runtime final : public rndis::StateMachineObserver {
   // from the daemon's XPC queue).
   std::atomic<bool> started_{false};
   std::atomic<bool> stopped_{false};
+  // Makes Start's "not stopped yet, spawn the thread" and Stop's "started, so join" decisions
+  // atomic with respect to each other; otherwise a Stop() between them would leave a joinable
+  // thread for the destructor (std::terminate). Never held while joining.
+  std::mutex lifecycle_mutex_;
 };
 
 }  // namespace tetherkitnext::core
