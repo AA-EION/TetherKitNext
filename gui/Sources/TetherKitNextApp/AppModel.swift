@@ -417,6 +417,12 @@ final class AppModel {
             return
         }
 
+        // Counters reset to zero on a new session; skip this tick instead of diffing against stale ones.
+        guard fresh.rxBytes >= previous.rxBytes, fresh.txBytes >= previous.txBytes,
+              fresh.rxFrames >= previous.rxFrames, fresh.txFrames >= previous.txFrames else {
+            return
+        }
+
         // The denominator uses the difference of the library's monotonic clock rather than our polling period -- the real
         // interval between two pulls gets stretched by scheduling, and using a fixed period as the denominator would overestimate the rate.
         let seconds = Double(fresh.monotonicNanos - previous.monotonicNanos) / 1_000_000_000
@@ -424,10 +430,10 @@ final class AppModel {
 
         let sample = ThroughputSample(
             timestamp: Date(),
-            receiveBitsPerSecond: Double(fresh.rxBytes &- previous.rxBytes) * 8 / seconds,
-            transmitBitsPerSecond: Double(fresh.txBytes &- previous.txBytes) * 8 / seconds,
-            receivePacketsPerSecond: Double(fresh.rxFrames &- previous.rxFrames) / seconds,
-            transmitPacketsPerSecond: Double(fresh.txFrames &- previous.txFrames) / seconds)
+            receiveBitsPerSecond: Double(fresh.rxBytes - previous.rxBytes) * 8 / seconds,
+            transmitBitsPerSecond: Double(fresh.txBytes - previous.txBytes) * 8 / seconds,
+            receivePacketsPerSecond: Double(fresh.rxFrames - previous.rxFrames) / seconds,
+            transmitPacketsPerSecond: Double(fresh.txFrames - previous.txFrames) / seconds)
 
         throughput = sample
         throughputHistory.append(sample)
@@ -494,6 +500,8 @@ final class AppModel {
 
         let started = await authorized { [self] authorization in
             throughputHistory.removeAll()
+            // New session's counters start at zero; don't diff against the old session's.
+            previousStatus = nil
             try await client.startSession(authorization: authorization,
                                           configuration: configuration)
         }
