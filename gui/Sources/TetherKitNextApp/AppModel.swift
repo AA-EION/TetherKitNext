@@ -432,12 +432,14 @@ final class AppModel {
             autoConfigureNote = nil
         }
 
-        // Both snapshots must come from the same running session: after a failed session a new one starts with
-        // counters back near zero, and the wrapping deltas below would plot a rate of ~10^19 bit/s.
+        // Both snapshots must come from the same running session with counters that only grew: a reconnect starts
+        // new counters at zero, and a rate computed across that reset would be ~10^19 bit/s, which Swift Charts
+        // tries to lay out on the main thread and freezes the app.
         guard let previous = previousStatus,
               fresh.runState == .running, previous.runState == .running,
               fresh.monotonicNanos > previous.monotonicNanos,
-              fresh.rxBytes >= previous.rxBytes, fresh.txBytes >= previous.txBytes else {
+              fresh.rxBytes >= previous.rxBytes, fresh.txBytes >= previous.txBytes,
+              fresh.rxFrames >= previous.rxFrames, fresh.txFrames >= previous.txFrames else {
             if fresh.runState != .running {
                 throughput = .zero
             }
@@ -451,10 +453,10 @@ final class AppModel {
 
         let sample = ThroughputSample(
             timestamp: Date(),
-            receiveBitsPerSecond: Double(fresh.rxBytes &- previous.rxBytes) * 8 / seconds,
-            transmitBitsPerSecond: Double(fresh.txBytes &- previous.txBytes) * 8 / seconds,
-            receivePacketsPerSecond: Double(fresh.rxFrames &- previous.rxFrames) / seconds,
-            transmitPacketsPerSecond: Double(fresh.txFrames &- previous.txFrames) / seconds)
+            receiveBitsPerSecond: Double(fresh.rxBytes - previous.rxBytes) * 8 / seconds,
+            transmitBitsPerSecond: Double(fresh.txBytes - previous.txBytes) * 8 / seconds,
+            receivePacketsPerSecond: Double(fresh.rxFrames - previous.rxFrames) / seconds,
+            transmitPacketsPerSecond: Double(fresh.txFrames - previous.txFrames) / seconds)
 
         throughput = sample
         throughputHistory.append(sample)
@@ -603,6 +605,8 @@ final class AppModel {
 
         let started = await authorized { [self] authorization in
             throughputHistory.removeAll()
+            // New session's counters start at zero; don't diff against the old session's.
+            previousStatus = nil
             try await client.startSession(authorization: authorization,
                                           configuration: configuration)
         }
