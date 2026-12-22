@@ -4,7 +4,7 @@ import TetherKitNextUIModel
 
 /// The main status card: the visual and operational focus of the entire UI.
 ///
-/// Answers three questions within one screen: is it connected now, through which interface, and with what IP.
+/// Answers three questions at a glance: is it connected, to which device, and for how long.
 /// All other details go into the cards below; users spend most of their time looking only at this block.
 struct StatusHeroCard: View {
     @Bindable var model: AppModel
@@ -14,19 +14,18 @@ struct StatusHeroCard: View {
     var body: some View {
         // The hero is status chrome, not content: it floats on Liquid Glass
         // tinted with the connection state. Connect/Disconnect is here as the
-        // obvious primary action and also in the toolbar (ConnectButton) so it
-        // stays reachable from every page.
+        // obvious primary action; the other pages have it in the toolbar.
         HStack(alignment: .center, spacing: Design.Spacing.large) {
             StatusRing(status: model.status, accent: accent)
 
             VStack(alignment: .leading, spacing: Design.Spacing.small) {
                 headline
                 subline
-                addressLine
+                sessionTime
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            ConnectButton(model: model, hasKeyboardShortcut: false)
+            ConnectButton(model: model)
                 .controlSize(.large)
         }
         .padding(Design.Spacing.large)
@@ -40,10 +39,6 @@ struct StatusHeroCard: View {
             Text(model.statusLabel)
                 .font(.system(.title2, design: .rounded).weight(.semibold))
 
-            if model.status.runState == .running {
-                StatusBadge(text: L(model.status.linkUp ? .linkUp : .linkDown),
-                            color: model.status.linkUp ? .green : .orange)
-            }
             if model.status.paused {
                 StatusBadge(text: L(.transferPaused), color: .orange)
             }
@@ -85,29 +80,13 @@ struct StatusHeroCard: View {
         return parts.joined(separator: " · ")
     }
 
+    /// Session time only: the interface and its addresses are in the network card right below.
     @ViewBuilder
-    private var addressLine: some View {
-        if model.status.runState == .running || model.status.runState == .starting {
-            HStack(spacing: Design.Spacing.large) {
-                inlineMetric(L(.interfaceLabel), model.status.systemInterface.isEmpty
-                    ? L(.interfaceCreating) : model.status.systemInterface)
-                inlineMetric(L(.ipAddress), model.networkState.hasAddress
-                    ? model.networkState.address : L(.notConfigured))
-                if let duration = model.connectedDuration {
-                    inlineMetric(L(.statusConnected), Format.duration(duration))
-                }
-            }
-        }
-    }
-
-    private func inlineMetric(_ caption: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(caption)
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-            Text(value)
-                .font(.system(.callout, design: .monospaced))
-                .textSelection(.enabled)
+    private var sessionTime: some View {
+        if model.status.runState == .running, let duration = model.connectedDuration {
+            Label(Format.duration(duration), systemImage: "clock")
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
         }
     }
 }
@@ -116,11 +95,13 @@ struct StatusHeroCard: View {
 ///
 /// While running the outer ring rotates slowly and the inner ring breathes. This is the only animation in the
 /// UI and expresses "it is alive and working". All other states are static, to avoid spending attention on
-/// animation that carries no information.
+/// animation that carries no information. With Reduce Motion nothing moves: the arc and the colors still tell
+/// the states apart.
 private struct StatusRing: View {
     let status: SessionStatus
     let accent: Color
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var rotation: Double = 0
     @State private var breathing = false
 
@@ -154,18 +135,21 @@ private struct StatusRing: View {
         .onAppear { restartAnimations() }
         .onChange(of: status.runState) { _, _ in restartAnimations() }
         .onChange(of: status.linkUp) { _, _ in restartAnimations() }
+        .onChange(of: reduceMotion) { _, _ in restartAnimations() }
     }
 
     private func restartAnimations() {
-        if isWorking {
+        if isWorking, !reduceMotion {
             withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) {
                 rotation = 360
             }
         } else {
             rotation = 0
         }
-        withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
-            breathing = isActive
+        if isActive, !reduceMotion {
+            withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) { breathing = true }
+        } else {
+            withAnimation(.easeOut(duration: 0.2)) { breathing = false }
         }
     }
 }

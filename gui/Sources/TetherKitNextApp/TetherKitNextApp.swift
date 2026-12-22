@@ -33,6 +33,7 @@ struct TetherKitNextApplication: App {
             CommandGroup(after: .newItem) { CloseWindowMenuItem(model: appDelegate.model) }
             CommandGroup(replacing: .appInfo) { AboutMenuItem(model: appDelegate.model) }
             CommandGroup(after: .appInfo) { AppMenuItems(model: appDelegate.model) }
+            CommandGroup(replacing: .appSettings) { SettingsMenuItem(model: appDelegate.model) }
             CommandGroup(before: .toolbar) { LayoutMenuItem(model: appDelegate.model) }
         }
     }
@@ -159,6 +160,29 @@ private struct AppMenuItems: View {
             Task { await model.checkForUpdates() }
         }
         LanguageMenu(model: model)
+    }
+}
+
+/// "Settings…" (⌘,): the Settings page of the detailed layout, or the settings window of the simple one. Disabled
+/// until setup is done and a layout is chosen, because neither exists before that.
+private struct SettingsMenuItem: View {
+    var model: AppModel
+
+    var body: some View {
+        let _ = model.languageRevision
+        Button(L(.menuSettings)) {
+            switch model.interfaceStyle {
+            case .simple:
+                SettingsWindowController.show(model: model, pane: .settings)
+            case .full:
+                UserDefaults.standard.set(Pane.settings.rawValue, forKey: PreferenceKey.selectedPane)
+                MainWindowController.shared?.present()
+            case nil:
+                break
+            }
+        }
+        .keyboardShortcut(",")
+        .disabled(model.interfaceStyle == nil || !model.helperAvailability.isAvailable)
     }
 }
 

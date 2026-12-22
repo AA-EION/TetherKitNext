@@ -37,11 +37,14 @@ struct SettingsPage: View {
 
     var body: some View {
         Form {
-            backgroundSection
-            layoutSection
-            commandLineSection
+            // Rarely needed, so it is near the end, except when the component needs a restart: the sidebar badge
+            // sends the user here for that.
+            if model.helperVersionMismatch != nil { backgroundSection }
             generalSection
+            layoutSection
             updatesSection
+            commandLineSection
+            if model.helperVersionMismatch == nil { backgroundSection }
             donationSection
             aboutSection
         }

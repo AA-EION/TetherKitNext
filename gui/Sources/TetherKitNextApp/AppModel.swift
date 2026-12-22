@@ -430,6 +430,7 @@ final class AppModel {
             sessionStartedAt = nil
             sessionOnlyAddress = nil
             autoConfigureNote = nil
+            appliedNetworkConfiguration = nil
         }
 
         // Both snapshots must come from the same running session with counters that only grew: a reconnect starts
@@ -516,6 +517,16 @@ final class AppModel {
     /// session.
     private(set) var autoConfigureNote: String?
 
+    /// The settings this session was configured with; nil when they are unknown (no session, cleared, or a
+    /// session-only address).
+    private var appliedNetworkConfiguration: NetworkConfiguration?
+
+    /// The form was edited after it was applied: the running session still uses the earlier settings.
+    var hasPendingNetworkChanges: Bool {
+        guard status.runState == .running, let applied = appliedNetworkConfiguration else { return false }
+        return applied != networkConfiguration
+    }
+
     /// Applies `address` (/24, no router, no DNS) to the interface for this session only, for devices with a
     /// fixed address and no DHCP server.
     func useSessionOnlyAddress(_ address: String) async {
@@ -541,6 +552,7 @@ final class AppModel {
         if applied {
             sessionOnlyAddress = address
             autoConfigureNote = nil
+            appliedNetworkConfiguration = nil
         }
     }
 
@@ -651,6 +663,7 @@ final class AppModel {
         if let current = try? await client.queryNetwork(interface: interface),
            current.hasAddress {
             networkState = current
+            appliedNetworkConfiguration = networkConfiguration
             return
         }
 
@@ -666,6 +679,7 @@ final class AppModel {
                 // link assessment explains it and offers what to do next.
                 autoConfigureNote = error.localizedDescription
             }
+            appliedNetworkConfiguration = configuration
             networkState = (try? await client.queryNetwork(interface: interface)) ?? .empty
         }
     }
@@ -799,13 +813,16 @@ final class AppModel {
         isBusy = true
         defer { isBusy = false }
 
+        // A copy: the form stays editable while the apply runs.
+        let configuration = networkConfiguration
         let applied = await authorized { [self] authorization in
             try await client.applyNetwork(authorization: authorization, interface: interface,
-                                          configuration: networkConfiguration)
+                                          configuration: configuration)
             // Read back once so the UI shows the address actually in effect without waiting for the next poll.
             networkState = (try? await client.queryNetwork(interface: interface)) ?? .empty
         }
         if applied {
+            appliedNetworkConfiguration = configuration
             // The saved settings replaced whatever was applied for this session only.
             sessionOnlyAddress = nil
             autoConfigureNote = nil
@@ -830,6 +847,7 @@ final class AppModel {
             networkState = (try? await client.queryNetwork(interface: interface)) ?? .empty
         }
         if cleared {
+            appliedNetworkConfiguration = nil
             sessionOnlyAddress = nil
             autoConfigureNote = nil
         }

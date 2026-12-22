@@ -45,6 +45,14 @@ struct NetworkCard: View {
 
                 defaultRouteToggle
                 actionRow
+                if model.hasPendingNetworkChanges {
+                    Label {
+                        Text(L(.networkPendingChanges))
+                    } icon: {
+                        Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                    }
+                    .font(.callout)
+                }
 
                 if interfaceReady {
                     Divider()

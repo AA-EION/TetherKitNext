@@ -7,6 +7,7 @@ import TetherKitNextIPC
 /// reconnecting, and "changeable but ineffective" would be more confusing than disabled.
 struct DeviceCard: View {
     @Bindable var model: AppModel
+    @State private var showsAdvanced = false
 
     private var isLocked: Bool {
         model.status.runState == .running || model.status.runState.isTransitional
@@ -22,7 +23,10 @@ struct DeviceCard: View {
                 VStack(alignment: .leading, spacing: Design.Spacing.medium) {
                     devicePicker
                     Divider()
-                    tuningControls
+                    DisclosureGroup(L(.deviceAdvancedOptions), isExpanded: $showsAdvanced) {
+                        tuningControls
+                            .padding(.top, Design.Spacing.small)
+                    }
                 }
             }
         }
@@ -66,8 +70,8 @@ struct DeviceCard: View {
         }
     }
 
-    // Long explanations go into hover tooltips: these two parameters are tuned maybe once a year, yet
-    // explanatory text would occupy the screen every day, so only the one-sentence "when you need to touch it" stays.
+    // Behind "Advanced options", with the long explanations in hover tooltips: these two parameters are tuned maybe
+    // once a year.
     private var tuningControls: some View {
         VStack(alignment: .leading, spacing: Design.Spacing.small) {
             HStack {

@@ -7,62 +7,49 @@ import TetherKitNextIPC
 /// The chart draws only rates, not cumulative amounts: a cumulative curve rises monotonically forever and
 /// reveals nothing, while a rate shows stalls, jitter and rate limiting at a glance. Cumulative amounts go in
 /// the metric cells below, readable when needed.
+///
+/// Shown only while a session runs. Frame rates and frame counts only help diagnose a problem, so they are behind
+/// "Details"; drops always show, because they are the problem.
 struct ThroughputCard: View {
     @Bindable var model: AppModel
+    @State private var showsDetails = false
 
     private var hasData: Bool { !model.throughputHistory.isEmpty }
-    /// Zero rates and totals before a session are noise: only the placeholder is shown.
-    private var isRunning: Bool { model.status.runState == .running }
 
     var body: some View {
-        Card(title: L(.throughputSectionTitle), systemImage: "chart.line.uptrend.xyaxis", accessory: AnyView(liveBadge)) {
+        Card(title: L(.throughputSectionTitle), systemImage: "chart.line.uptrend.xyaxis",
+             accessory: AnyView(liveBadge)) {
             VStack(alignment: .leading, spacing: Design.Spacing.medium) {
-                if isRunning {
-                    rateRow
-                    chart
-                    Divider()
-                    counterRow
-                    if hasDrops {
-                        dropHint
-                    }
-                } else {
-                    placeholder
+                rateRow
+                chart
+                Divider()
+                totalsRow
+                if hasDrops {
+                    dropHint
                 }
+                DisclosureGroup(L(.detailsLabel), isExpanded: $showsDetails) {
+                    frameRow
+                        .padding(.top, Design.Spacing.small)
+                }
+                .font(.callout)
             }
         }
     }
 
-    @ViewBuilder
     private var liveBadge: some View {
-        if model.status.runState == .running {
-            StatusBadge(text: L(.throughputLive), color: .green)
-        }
+        StatusBadge(text: L(.throughputLive), color: .green)
     }
 
-    // The four rate cells are arranged 2x2 rather than in one row: this card is placed in a half column, and
-    // four cells in a row would truncate descriptions like "Download (device → this Mac)".
     private var rateRow: some View {
-        Grid(alignment: .leading,
-             horizontalSpacing: Design.Spacing.medium,
-             verticalSpacing: Design.Spacing.small) {
-            GridRow {
-                MetricTile(caption: L(.throughputDownstream),
-                           value: Format.bitrate(model.throughput.receiveBitsPerSecond),
-                           systemImage: "arrow.down",
-                           tint: .blue)
-                MetricTile(caption: L(.throughputUpstream),
-                           value: Format.bitrate(model.throughput.transmitBitsPerSecond),
-                           systemImage: "arrow.up",
-                           tint: .purple)
-            }
-            GridRow {
-                MetricTile(caption: L(.throughputDownstreamFPS),
-                           value: "\(Format.packetsPerSecond(model.throughput.receivePacketsPerSecond)) pps",
-                           systemImage: "square.stack.3d.up")
-                MetricTile(caption: L(.throughputUpstreamFPS),
-                           value: "\(Format.packetsPerSecond(model.throughput.transmitPacketsPerSecond)) pps",
-                           systemImage: "square.stack.3d.up")
-            }
+        HStack(spacing: Design.Spacing.medium) {
+            MetricTile(caption: L(.throughputDownstream),
+                       value: Format.bitrate(model.throughput.receiveBitsPerSecond),
+                       systemImage: "arrow.down",
+                       tint: .blue)
+            MetricTile(caption: L(.throughputUpstream),
+                       value: Format.bitrate(model.throughput.transmitBitsPerSecond),
+                       systemImage: "arrow.up",
+                       tint: .purple)
         }
     }
 
@@ -118,15 +105,24 @@ struct ThroughputCard: View {
             .fill(.quaternary.opacity(0.35))
             .frame(height: 120)
             .overlay(
-                Text(L(isRunning ? .throughputCollecting : .throughputPlaceholder))
+                Text(L(.throughputCollecting))
                     .font(.callout)
                     .foregroundStyle(.secondary))
     }
 
-    private var counterRow: some View {
+    private var totalsRow: some View {
         HStack(spacing: Design.Spacing.medium) {
             MetricTile(caption: L(.totalDownstream), value: Format.bytes(model.status.rxBytes))
             MetricTile(caption: L(.totalUpstream), value: Format.bytes(model.status.txBytes))
+        }
+    }
+
+    private var frameRow: some View {
+        HStack(spacing: Design.Spacing.medium) {
+            MetricTile(caption: L(.throughputDownstreamFPS),
+                       value: "\(Format.packetsPerSecond(model.throughput.receivePacketsPerSecond)) pps")
+            MetricTile(caption: L(.throughputUpstreamFPS),
+                       value: "\(Format.packetsPerSecond(model.throughput.transmitPacketsPerSecond)) pps")
             MetricTile(caption: L(.downstreamFrames), value: Format.count(model.status.rxFrames))
             MetricTile(caption: L(.upstreamFrames), value: Format.count(model.status.txFrames))
         }
@@ -147,7 +143,8 @@ struct ThroughputCard: View {
             MetricTile(caption: L(.downstreamDropped), value: Format.count(model.status.rxDropped), tint: .orange)
             MetricTile(caption: L(.upstreamDropped), value: Format.count(model.status.txDropped), tint: .orange)
             MetricTile(caption: L(.kernelDrops), value: Format.count(model.status.linkKernelDrops), tint: .orange)
-            MetricTile(caption: L(.transmitBackpressure), value: Format.count(model.status.txBackpressure), tint: .orange)
+            MetricTile(caption: L(.transmitBackpressure), value: Format.count(model.status.txBackpressure),
+                       tint: .orange)
         }
     }
 }

@@ -28,22 +28,23 @@ struct SimpleView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     /// Content size; the title bar with the gear sits on top of it.
-    static let windowSize = CGSize(width: 380, height: 480)
+    static let windowSize = CGSize(width: 380, height: 440)
 
     private var runState: RunState { model.status.runState }
     private var isRunning: Bool { runState == .running }
 
     var body: some View {
         VStack(spacing: 0) {
-            // The device and the button share the space above the status panel.
-            VStack(spacing: Design.Spacing.medium) {
-                Spacer(minLength: 0)
+            // The device sits right below the title bar; the button is centered in what is left above the panel.
+            VStack(spacing: 0) {
+                Spacer(minLength: 0).frame(maxHeight: 20)
                 deviceChip
+                Spacer(minLength: 12)
                 PowerButton(model: model)
                     .background { StateGlow(color: mood.color, intensity: mood.intensity) }
                 Spacer(minLength: 0)
-                // A failure fills the panel, so the support line waits until it is dismissed.
-                if model.lastFailure == nil {
+                // A failure or a running session needs a taller panel, so the support line waits.
+                if model.lastFailure == nil, !isRunning {
                     SupportFooter(model: model)
                 }
             }
@@ -70,7 +71,7 @@ struct SimpleView: View {
         .sheet(isPresented: $showingSettings) {
             SimpleSettingsSheet(model: model, requestHelperUpdate: requestHelperUpdate)
         }
-        .onChange(of: model.statusLabel) { _, label in
+        .onChange(of: panelTitle) { _, label in
             // VoiceOver users hear connect/disconnect/failure without moving focus.
             AccessibilityNotification.Announcement(label).post()
         }
@@ -105,13 +106,11 @@ struct SimpleView: View {
     private var deviceChip: some View {
         VStack(spacing: Design.Spacing.tight) {
             if isRunning || runState.isTransitional {
-                chip(icon: "iphone", title: connectedDeviceName,
-                     detail: isRunning ? L(.simpleDeviceConnected) : nil, tint: .green)
+                chip(title: connectedDeviceName, tint: isRunning ? .green : .orange)
             } else if model.devices.isEmpty {
                 plugInIllustration
             } else if model.devices.count == 1, let device = model.devices.first {
-                chip(icon: "iphone", title: device.displayName,
-                     detail: L(.simpleDeviceReady), tint: .accentColor)
+                chip(title: device.displayName, tint: .accentColor)
             } else {
                 devicePicker
             }
@@ -142,17 +141,14 @@ struct SimpleView: View {
         let combined = [model.status.vendorDescription, model.status.deviceDescription]
             .filter { !$0.isEmpty }
             .joined(separator: " ")
-        return combined.isEmpty ? L(.simpleDeviceConnected) : combined
+        return combined.isEmpty ? L(.usbDeviceSectionTitle) : combined
     }
 
-    private func chip(icon: String, title: String, detail: String?, tint: Color?) -> some View {
+    /// The device's name only; its state is the status panel's job.
+    private func chip(title: String, tint: Color) -> some View {
         HStack(spacing: Design.Spacing.tight) {
-            Image(systemName: icon)
+            Image(systemName: "iphone")
             Text(title).fontWeight(.medium).lineLimit(1)
-            if let detail {
-                Text("·").foregroundStyle(.tertiary)
-                Text(detail).foregroundStyle(.secondary).lineLimit(1)
-            }
         }
         .font(.callout)
         .padding(.horizontal, Design.Spacing.medium)
@@ -161,14 +157,12 @@ struct SimpleView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Several devices: the same chip as for one device (name · ready), plus a
+    /// Several devices: the same chip as for one device, plus a
     /// small menu button to switch. A menu's own label shows only plain text on
     /// macOS, so the chip is not put inside the menu.
     private var devicePicker: some View {
         HStack(spacing: Design.Spacing.tight) {
-            chip(icon: "iphone",
-                 title: model.selectedDevice?.displayName ?? L(.simpleChooseDevice),
-                 detail: L(.simpleDeviceReady), tint: .accentColor)
+            chip(title: model.selectedDevice?.displayName ?? L(.simpleChooseDevice), tint: .accentColor)
             Menu {
                 Picker(L(.simpleChooseDevice), selection: $model.selectedDeviceID) {
                     ForEach(model.devices) { device in
@@ -195,7 +189,8 @@ struct SimpleView: View {
     /// The state, in a panel along the bottom (at least a third of the window) filled with a color that
     /// contrasts with the window: a deep shade of the state color, or with no device the inverse of the
     /// window (dark in light mode, light in dark mode). The panel forces the matching color scheme, so its
-    /// text and controls stay readable (white on the deep shades, at least 4.5:1).
+    /// text and controls stay readable. Text in it uses the primary style only: secondary text drops to about
+    /// 3:1 on the deep shades, below the 4.5:1 minimum; size sets the hierarchy instead.
     private var statusPanel: some View {
         let style = panelStyle
         return VStack(spacing: Design.Spacing.small) {
@@ -230,7 +225,7 @@ struct SimpleView: View {
             if let failure = model.lastFailure, !isRunning, !runState.isTransitional {
                 FailureBanner(failure: failure, style: .centered, iconTint: .primary) { model.dismissFailure() }
             } else {
-                Label(model.statusLabel, systemImage: Design.statusSymbol(for: model.status))
+                Label(panelTitle, systemImage: Design.statusSymbol(for: model.status))
                     .font(.title3.weight(.semibold))
                     .accessibilityElement(children: .combine)
 
@@ -239,11 +234,22 @@ struct SimpleView: View {
                     LiveTrafficCard(model: model, compact: showsAddressHint)
                 } else if model.devices.isEmpty, !runState.isTransitional {
                     hint(L(.simpleNoDeviceHint))
+                } else if isReady, !(model.autoConnectEnabled && model.autoConnectWaiting) {
+                    hint(L(.simpleReadyHint))
                 }
             }
 
             linkHint
         }
+    }
+
+    /// A device is plugged in and nothing is connected or in progress.
+    private var isReady: Bool {
+        !model.devices.isEmpty && !isRunning && !runState.isTransitional && !model.isStartingSession
+    }
+
+    private var panelTitle: String {
+        isReady ? L(.simpleDeviceReady) : model.statusLabel
     }
 
     private var showsAddressHint: Bool {
@@ -287,8 +293,7 @@ struct SimpleView: View {
 
     private func hint(_ text: String) -> some View {
         Text(text)
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            .font(.callout)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -311,7 +316,6 @@ struct SimpleView: View {
         }
         .help(L(.paneSettings))
         .accessibilityLabel(L(.paneSettings))
-        .keyboardShortcut(",", modifiers: .command)
     }
 }
 
@@ -443,7 +447,7 @@ private struct LiveTrafficCard: View {
                 speed(model.throughput.receiveBitsPerSecond, symbol: "arrow.down", tint: .primary,
                       caption: L(.downstreamShort))
                 Spacer(minLength: Design.Spacing.small)
-                speed(model.throughput.transmitBitsPerSecond, symbol: "arrow.up", tint: .secondary,
+                speed(model.throughput.transmitBitsPerSecond, symbol: "arrow.up", tint: .primary,
                       caption: L(.upstreamShort))
             }
             if !compact {
@@ -455,7 +459,6 @@ private struct LiveTrafficCard: View {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     Label(Format.duration(model.connectedDuration ?? 0), systemImage: "clock")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
                         .accessibilityLabel(L(.statusConnected) + " " + Format.duration(model.connectedDuration ?? 0))
                 }
             }

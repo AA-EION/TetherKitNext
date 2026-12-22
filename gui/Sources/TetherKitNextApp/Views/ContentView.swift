@@ -83,8 +83,11 @@ struct ContentView: View {
             detail
                 .navigationTitle(pane.title)
                 .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
-                        ConnectButton(model: model)
+                    // The overview's status card has the button already.
+                    if pane != .overview {
+                        ToolbarItem(placement: .primaryAction) {
+                            ConnectButton(model: model)
+                        }
                     }
                 }
         }
@@ -141,7 +144,9 @@ struct PaneContent: View {
                 StatusHeroCard(model: model)
                 LinkKindCard(model: model)
                 EnvironmentWarningCard(environment: model.environment)
-                ThroughputCard(model: model)
+                if model.status.runState == .running {
+                    ThroughputCard(model: model)
+                }
                 NetworkSummaryCard(model: model) { select(.network) }
                 SupportCard(model: model)
             }
@@ -283,12 +288,10 @@ struct Page<Content: View>: View {
     }
 }
 
-/// Connect / Disconnect — the one primary action, always in the toolbar.
+/// Connect / Disconnect, the one primary action (⌘↩). Exactly one instance per window: in the status card on the
+/// overview, in the toolbar on the other pages.
 struct ConnectButton: View {
     @Bindable var model: AppModel
-    /// ⌘↩ belongs to one instance per window: the toolbar's. The copy in the
-    /// status card passes false so the shortcut is not registered twice.
-    var hasKeyboardShortcut = true
 
     var body: some View {
         let isRunning = model.status.runState == .running
@@ -317,7 +320,7 @@ struct ConnectButton: View {
         .tint(isRunning ? .red : .accentColor)
         .disabled(model.isBusy || isTransitional || (!isRunning && model.devices.isEmpty))
         .help(model.devices.isEmpty && !isRunning ? L(.connectDisabledHint) : "")
-        .keyboardShortcut(hasKeyboardShortcut ? KeyboardShortcut(.return, modifiers: .command) : nil)
+        .keyboardShortcut(.return, modifiers: .command)
     }
 }
 

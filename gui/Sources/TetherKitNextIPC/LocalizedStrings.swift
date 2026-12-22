@@ -241,6 +241,10 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case noIPConfigured
     case menuBarNoDevice
     case menuBarReady
+    case menuSettings
+    case simpleReadyHint
+    case deviceAdvancedOptions
+    case networkPendingChanges
     case openMainWindow
     case quit
     case quitTooltip
@@ -261,13 +265,10 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case primaryDefaultRoute
     case notEffective
     case noAddressYet
-    case linkUp
-    case linkDown
     case transferPaused
     case pendingDevice
     case noRNDISDeviceDetected
     case interfaceLabel
-    case interfaceCreating
     case connectDisabledHint
     case dismiss
     case sessionFailedTitle
@@ -275,7 +276,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case sessionFailureAccessDenied
     case sessionFailureBusy
     case sessionFailureTimedOut
-    case sessionFailureDetails
+    case detailsLabel
     case done
     case layoutChooserTitle
     case layoutChooserSubtitle
@@ -293,7 +294,6 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case simpleNoDevice
     case simpleNoDeviceHint
     case simpleDeviceReady
-    case simpleDeviceConnected
     case simpleChooseDevice
     case simpleUseAddress
     case simpleNeedsAddress
@@ -313,7 +313,6 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case chartRate
     case chartDirection
     case throughputCollecting
-    case throughputPlaceholder
     case totalDownstream
     case totalUpstream
     case downstreamFrames
@@ -573,7 +572,11 @@ extension L10nKey {
         case .upstreamShort: return "Up"
         case .noIPConfigured: return "No IP address"
         case .menuBarNoDevice: return "No device detected. Connect a phone with a data cable and turn on USB tethering."
-        case .menuBarReady: return "Ready: %@. Open the main window to connect."
+        case .menuBarReady: return "Ready: %@"
+        case .menuSettings: return "Settings…"
+        case .simpleReadyHint: return "Press the button to use it on this Mac"
+        case .deviceAdvancedOptions: return "Advanced options"
+        case .networkPendingChanges: return "Your changes are not in effect yet. Click Apply to use them."
         case .openMainWindow: return "Open the main window"
         case .quit: return "Quit"
         case .quitTooltip: return "Quitting only closes the interface; an established connection keeps running."
@@ -594,13 +597,10 @@ extension L10nKey {
         case .primaryDefaultRoute: return "Primary default route"
         case .notEffective: return "Not in effect"
         case .noAddressYet: return "%@ has no IP address yet. Pick a configuration and press Apply."
-        case .linkUp: return "Link active"
-        case .linkDown: return "Link inactive"
         case .transferPaused: return "Transfer paused"
         case .pendingDevice: return "Ready to connect: %@"
         case .noRNDISDeviceDetected: return "No phone or device found. Connect it with a data cable and turn on USB tethering on the phone."
         case .interfaceLabel: return "Interface"
-        case .interfaceCreating: return "Creating…"
         case .connectDisabledHint: return "Connect a device with USB tethering switched on first"
         case .dismiss: return "Dismiss"
         case .sessionFailedTitle: return "Connection ended"
@@ -608,7 +608,7 @@ extension L10nKey {
         case .sessionFailureAccessDenied: return "macOS did not allow access to the device. Another app or driver may be using it."
         case .sessionFailureBusy: return "Another app is using the device. Quit it, then connect again."
         case .sessionFailureTimedOut: return "The device stopped responding. Unplug it, plug it back in, then connect again."
-        case .sessionFailureDetails: return "Details"
+        case .detailsLabel: return "Details"
         case .done: return "Done"
         case .layoutChooserTitle: return "Choose your look"
         case .layoutChooserSubtitle: return "You can change this any time in Settings."
@@ -626,7 +626,6 @@ extension L10nKey {
         case .simpleNoDevice: return "No device"
         case .simpleNoDeviceHint: return "Plug in your phone and turn on USB tethering"
         case .simpleDeviceReady: return "Ready to connect"
-        case .simpleDeviceConnected: return "Connected"
         case .simpleChooseDevice: return "Choose a device"
         case .simpleUseAddress: return "Use %1$@ for this session"
         case .simpleNeedsAddress: return "This device needs an address. Set one in the network settings."
@@ -646,7 +645,6 @@ extension L10nKey {
         case .chartRate: return "Rate"
         case .chartDirection: return "Direction"
         case .throughputCollecting: return "Collecting…"
-        case .throughputPlaceholder: return "Live throughput appears once you connect"
         case .totalDownstream: return "Total down"
         case .totalUpstream: return "Total up"
         case .downstreamFrames: return "Down frames"
@@ -893,7 +891,11 @@ extension L10nKey {
         case .upstreamShort: return "Subida"
         case .noIPConfigured: return "Sin dirección IP"
         case .menuBarNoDevice: return "Ningún dispositivo detectado. Conecta un teléfono con un cable de datos y activa la conexión compartida por USB."
-        case .menuBarReady: return "Listo: %@. Abre la ventana principal para conectar."
+        case .menuBarReady: return "Listo: %@"
+        case .menuSettings: return "Ajustes…"
+        case .simpleReadyHint: return "Pulsa el botón para usarlo en este Mac"
+        case .deviceAdvancedOptions: return "Opciones avanzadas"
+        case .networkPendingChanges: return "Tus cambios aún no están en uso. Pulsa Aplicar para usarlos."
         case .openMainWindow: return "Abrir la ventana principal"
         case .quit: return "Salir"
         case .quitTooltip: return "Salir solo cierra la interfaz; una conexión establecida seguirá funcionando."
@@ -914,13 +916,10 @@ extension L10nKey {
         case .primaryDefaultRoute: return "Ruta predeterminada principal"
         case .notEffective: return "Sin efecto"
         case .noAddressYet: return "%@ aún no tiene dirección IP. Selecciona una configuración y pulsa Aplicar."
-        case .linkUp: return "Enlace activo"
-        case .linkDown: return "Enlace inactivo"
         case .transferPaused: return "Transferencia en pausa"
         case .pendingDevice: return "Listo para conectar: %@"
         case .noRNDISDeviceDetected: return "No se encontró ningún teléfono o dispositivo. Conéctalo con un cable de datos y activa la «Conexión compartida por USB» en el teléfono."
         case .interfaceLabel: return "Interfaz"
-        case .interfaceCreating: return "Creando…"
         case .connectDisabledHint: return "Conecta primero un dispositivo con la conexión compartida por USB activada"
         case .dismiss: return "Descartar"
         case .sessionFailedTitle: return "La conexión terminó"
@@ -928,7 +927,7 @@ extension L10nKey {
         case .sessionFailureAccessDenied: return "macOS no permitió el acceso al dispositivo. Puede que otra app o controlador lo esté usando."
         case .sessionFailureBusy: return "Otra app está usando el dispositivo. Ciérrala y vuelve a conectar."
         case .sessionFailureTimedOut: return "El dispositivo dejó de responder. Desconéctalo, vuelve a enchufarlo y conecta de nuevo."
-        case .sessionFailureDetails: return "Detalles"
+        case .detailsLabel: return "Detalles"
         case .done: return "Listo"
         case .layoutChooserTitle: return "Elige tu vista"
         case .layoutChooserSubtitle: return "Puedes cambiarla cuando quieras en Ajustes."
@@ -946,7 +945,6 @@ extension L10nKey {
         case .simpleNoDevice: return "Sin dispositivo"
         case .simpleNoDeviceHint: return "Conecta tu teléfono y activa la conexión compartida por USB"
         case .simpleDeviceReady: return "Listo para conectar"
-        case .simpleDeviceConnected: return "Conectado"
         case .simpleChooseDevice: return "Elegir un dispositivo"
         case .simpleUseAddress: return "Usar %1$@ en esta sesión"
         case .simpleNeedsAddress: return "Este dispositivo necesita una dirección. Configúrala en los ajustes de red."
@@ -966,7 +964,6 @@ extension L10nKey {
         case .chartRate: return "Velocidad"
         case .chartDirection: return "Dirección"
         case .throughputCollecting: return "Recopilando…"
-        case .throughputPlaceholder: return "El rendimiento en tiempo real aparecerá una vez te conectes"
         case .totalDownstream: return "Bajada total"
         case .totalUpstream: return "Subida total"
         case .downstreamFrames: return "Tramas de bajada"
@@ -1213,7 +1210,11 @@ extension L10nKey {
         case .upstreamShort: return "上行"
         case .noIPConfigured: return "未配置 IP"
         case .menuBarNoDevice: return "未检测到设备。用数据线连接手机并开启 USB 网络共享。"
-        case .menuBarReady: return "已就绪：%@。打开主窗口即可连接。"
+        case .menuBarReady: return "已就绪：%@"
+        case .menuSettings: return "设置…"
+        case .simpleReadyHint: return "按下按钮即可在这台 Mac 上使用"
+        case .deviceAdvancedOptions: return "高级选项"
+        case .networkPendingChanges: return "更改尚未生效。点按“应用”即可生效。"
         case .openMainWindow: return "打开主窗口"
         case .quit: return "退出"
         case .quitTooltip: return "退出只是关闭界面，已建立的连接会继续运行。"
@@ -1234,13 +1235,10 @@ extension L10nKey {
         case .primaryDefaultRoute: return "主默认路由"
         case .notEffective: return "未生效"
         case .noAddressYet: return "%@ 目前没有 IP 地址。选择上网方式后点「应用」。"
-        case .linkUp: return "链路已连通"
-        case .linkDown: return "链路未连通"
         case .transferPaused: return "已暂停搬运"
         case .pendingDevice: return "待连接：%@"
         case .noRNDISDeviceDetected: return "没有找到手机或设备。请用数据线连接，并在手机上打开「USB 网络共享」。"
         case .interfaceLabel: return "网卡"
-        case .interfaceCreating: return "创建中…"
         case .connectDisabledHint: return "先连接一台开启了 USB 网络共享的设备"
         case .dismiss: return "关闭"
         case .sessionFailedTitle: return "连接已结束"
@@ -1248,7 +1246,7 @@ extension L10nKey {
         case .sessionFailureAccessDenied: return "macOS 未允许访问该设备，可能有其他应用或驱动正在使用它。"
         case .sessionFailureBusy: return "另一个应用正在使用该设备。请退出该应用后重新连接。"
         case .sessionFailureTimedOut: return "设备已停止响应。请拔下后重新插入，然后再次连接。"
-        case .sessionFailureDetails: return "详细信息"
+        case .detailsLabel: return "详细信息"
         case .done: return "完成"
         case .layoutChooserTitle: return "选择界面样式"
         case .layoutChooserSubtitle: return "之后可随时在设置中更改。"
@@ -1266,7 +1264,6 @@ extension L10nKey {
         case .simpleNoDevice: return "没有设备"
         case .simpleNoDeviceHint: return "插入手机并开启 USB 网络共享"
         case .simpleDeviceReady: return "可以连接"
-        case .simpleDeviceConnected: return "已连接"
         case .simpleChooseDevice: return "选择设备"
         case .simpleUseAddress: return "本次会话使用 %1$@"
         case .simpleNeedsAddress: return "该设备需要一个地址，请在网络设置中设置。"
@@ -1286,7 +1283,6 @@ extension L10nKey {
         case .chartRate: return "速率"
         case .chartDirection: return "方向"
         case .throughputCollecting: return "正在采集…"
-        case .throughputPlaceholder: return "连接后显示实时吞吐"
         case .totalDownstream: return "累计下行"
         case .totalUpstream: return "累计上行"
         case .downstreamFrames: return "下行帧数"
@@ -1533,7 +1529,11 @@ extension L10nKey {
         case .upstreamShort: return "上り"
         case .noIPConfigured: return "IP 未設定"
         case .menuBarNoDevice: return "デバイスが検出されませんでした。データ通信対応ケーブルでスマホを接続し、USB テザリングをオンにしてください。"
-        case .menuBarReady: return "準備完了: %@。メインウィンドウを開いて接続してください。"
+        case .menuBarReady: return "準備完了: %@"
+        case .menuSettings: return "設定…"
+        case .simpleReadyHint: return "ボタンを押すとこの Mac で使えます"
+        case .deviceAdvancedOptions: return "詳細オプション"
+        case .networkPendingChanges: return "変更はまだ反映されていません。「適用」をクリックすると反映されます。"
         case .openMainWindow: return "メインウィンドウを開く"
         case .quit: return "終了"
         case .quitTooltip: return "終了してもインターフェースが閉じるだけで、確立された接続は継続します。"
@@ -1554,13 +1554,10 @@ extension L10nKey {
         case .primaryDefaultRoute: return "プライマリデフォルトルート"
         case .notEffective: return "無効"
         case .noAddressYet: return "%@ にはまだ IP アドレスがありません。設定を選択して「適用」をクリックしてください。"
-        case .linkUp: return "リンク有効"
-        case .linkDown: return "リンク無効"
         case .transferPaused: return "転送一時停止中"
         case .pendingDevice: return "接続待機中: %@"
         case .noRNDISDeviceDetected: return "スマホやデバイスが見つかりません。データ通信対応ケーブルで接続し、スマホで「USB テザリング」をオンにしてください。"
         case .interfaceLabel: return "インターフェース"
-        case .interfaceCreating: return "作成中…"
         case .connectDisabledHint: return "先に USB テザリングをオンにしたデバイスを接続してください"
         case .dismiss: return "閉じる"
         case .sessionFailedTitle: return "接続が終了しました"
@@ -1568,7 +1565,7 @@ extension L10nKey {
         case .sessionFailureAccessDenied: return "macOS がデバイスへのアクセスを許可しませんでした。別のアプリやドライバが使用している可能性があります。"
         case .sessionFailureBusy: return "別のアプリがデバイスを使用しています。そのアプリを終了してから再接続してください。"
         case .sessionFailureTimedOut: return "デバイスが応答しなくなりました。抜き差ししてから再接続してください。"
-        case .sessionFailureDetails: return "詳細"
+        case .detailsLabel: return "詳細"
         case .done: return "完了"
         case .layoutChooserTitle: return "表示スタイルを選択"
         case .layoutChooserSubtitle: return "設定でいつでも変更できます。"
@@ -1586,7 +1583,6 @@ extension L10nKey {
         case .simpleNoDevice: return "デバイスなし"
         case .simpleNoDeviceHint: return "スマートフォンを接続して USB テザリングをオンにしてください"
         case .simpleDeviceReady: return "接続できます"
-        case .simpleDeviceConnected: return "接続済み"
         case .simpleChooseDevice: return "デバイスを選択"
         case .simpleUseAddress: return "このセッションで %1$@ を使用"
         case .simpleNeedsAddress: return "このデバイスにはアドレスが必要です。ネットワーク設定で設定してください。"
@@ -1606,7 +1602,6 @@ extension L10nKey {
         case .chartRate: return "レート"
         case .chartDirection: return "方向"
         case .throughputCollecting: return "収集中…"
-        case .throughputPlaceholder: return "接続後にリアルタイムスループットが表示されます"
         case .totalDownstream: return "合計下り"
         case .totalUpstream: return "合計上り"
         case .downstreamFrames: return "下りフレーム数"
@@ -1853,7 +1848,11 @@ extension L10nKey {
         case .upstreamShort: return "Up"
         case .noIPConfigured: return "Keine IP-Adresse"
         case .menuBarNoDevice: return "Kein Gerät erkannt. Telefon mit Datenkabel verbinden und USB-Tethering aktivieren."
-        case .menuBarReady: return "Bereit: %@. Hauptfenster zum Verbinden öffnen."
+        case .menuBarReady: return "Bereit: %@"
+        case .menuSettings: return "Einstellungen …"
+        case .simpleReadyHint: return "Drücken Sie die Taste, um es an diesem Mac zu nutzen"
+        case .deviceAdvancedOptions: return "Erweiterte Optionen"
+        case .networkPendingChanges: return "Ihre Änderungen sind noch nicht aktiv. Klicken Sie auf „Anwenden“, um sie zu übernehmen."
         case .openMainWindow: return "Hauptfenster öffnen"
         case .quit: return "Beenden"
         case .quitTooltip: return "Beenden schließt nur die Oberfläche; eine bestehende Verbindung bleibt aktiv."
@@ -1874,13 +1873,10 @@ extension L10nKey {
         case .primaryDefaultRoute: return "Primäre Standardroute"
         case .notEffective: return "Nicht aktiv"
         case .noAddressYet: return "%@ hat noch keine IP-Adresse. Konfiguration wählen und auf Anwenden klicken."
-        case .linkUp: return "Verbindung aktiv"
-        case .linkDown: return "Verbindung getrennt"
         case .transferPaused: return "Übertragung pausiert"
         case .pendingDevice: return "Bereit zum Verbinden: %@"
         case .noRNDISDeviceDetected: return "Kein Telefon oder Gerät gefunden. Mit einem Datenkabel verbinden und „USB-Tethering“ am Telefon aktivieren."
         case .interfaceLabel: return "Schnittstelle"
-        case .interfaceCreating: return "Wird erstellt…"
         case .connectDisabledHint: return "Verbinden Sie zuerst ein Gerät mit aktivem USB-Tethering"
         case .dismiss: return "Schließen"
         case .sessionFailedTitle: return "Verbindung beendet"
@@ -1888,7 +1884,7 @@ extension L10nKey {
         case .sessionFailureAccessDenied: return "macOS hat den Zugriff auf das Gerät verweigert. Möglicherweise verwendet es eine andere App oder ein anderer Treiber."
         case .sessionFailureBusy: return "Eine andere App verwendet das Gerät. Beenden Sie sie und verbinden Sie erneut."
         case .sessionFailureTimedOut: return "Das Gerät reagiert nicht mehr. Trennen Sie es, schließen Sie es wieder an und verbinden Sie erneut."
-        case .sessionFailureDetails: return "Details"
+        case .detailsLabel: return "Details"
         case .done: return "Fertig"
         case .layoutChooserTitle: return "Ansicht auswählen"
         case .layoutChooserSubtitle: return "Sie können das jederzeit in den Einstellungen ändern."
@@ -1906,7 +1902,6 @@ extension L10nKey {
         case .simpleNoDevice: return "Kein Gerät"
         case .simpleNoDeviceHint: return "Schließen Sie Ihr Telefon an und aktivieren Sie USB-Tethering"
         case .simpleDeviceReady: return "Bereit zum Verbinden"
-        case .simpleDeviceConnected: return "Verbunden"
         case .simpleChooseDevice: return "Gerät auswählen"
         case .simpleUseAddress: return "%1$@ für diese Sitzung verwenden"
         case .simpleNeedsAddress: return "Dieses Gerät braucht eine Adresse. Legen Sie sie in den Netzwerkeinstellungen fest."
@@ -1926,7 +1921,6 @@ extension L10nKey {
         case .chartRate: return "Rate"
         case .chartDirection: return "Richtung"
         case .throughputCollecting: return "Erfassung…"
-        case .throughputPlaceholder: return "Live-Durchsatz wird nach dem Verbinden angezeigt"
         case .totalDownstream: return "Gesamt Down"
         case .totalUpstream: return "Gesamt Up"
         case .downstreamFrames: return "Down-Frames"
@@ -2173,7 +2167,11 @@ extension L10nKey {
         case .upstreamShort: return "업로드"
         case .noIPConfigured: return "IP 주소 없음"
         case .menuBarNoDevice: return "장치가 감지되지 않았습니다. 데이터 케이블로 휴대폰을 연결하고 USB 테더링을 켜십시오."
-        case .menuBarReady: return "준비됨: %@. 연결하려면 메인 창을 여십시오."
+        case .menuBarReady: return "준비됨: %@"
+        case .menuSettings: return "설정…"
+        case .simpleReadyHint: return "버튼을 누르면 이 Mac에서 사용할 수 있습니다"
+        case .deviceAdvancedOptions: return "고급 옵션"
+        case .networkPendingChanges: return "변경 사항이 아직 적용되지 않았습니다. 적용을 클릭하십시오."
         case .openMainWindow: return "메인 창 열기"
         case .quit: return "종료"
         case .quitTooltip: return "종료해도 인터페이스만 닫히며 이미 설정된 연결은 계속 유지됩니다."
@@ -2194,13 +2192,10 @@ extension L10nKey {
         case .primaryDefaultRoute: return "기본 기본 경로"
         case .notEffective: return "적용되지 않음"
         case .noAddressYet: return "%@에 아직 IP 주소가 없습니다. 구성을 선택하고 적용을 누르십시오."
-        case .linkUp: return "링크 연결됨"
-        case .linkDown: return "링크 끊김"
         case .transferPaused: return "전송 일시 중지됨"
         case .pendingDevice: return "연결 준비됨: %@"
         case .noRNDISDeviceDetected: return "휴대폰 또는 장치를 찾을 수 없습니다. 데이터 케이블로 연결하고 휴대폰에서 \"USB 테더링\"을 켜십시오."
         case .interfaceLabel: return "인터페이스"
-        case .interfaceCreating: return "생성 중…"
         case .connectDisabledHint: return "먼저 USB 테더링이 켜진 장치를 연결하십시오"
         case .dismiss: return "닫기"
         case .sessionFailedTitle: return "연결이 종료됨"
@@ -2208,7 +2203,7 @@ extension L10nKey {
         case .sessionFailureAccessDenied: return "macOS에서 장치 접근을 허용하지 않았습니다. 다른 앱이나 드라이버가 사용 중일 수 있습니다."
         case .sessionFailureBusy: return "다른 앱이 장치를 사용 중입니다. 해당 앱을 종료한 후 다시 연결하십시오."
         case .sessionFailureTimedOut: return "장치가 응답하지 않습니다. 장치를 뽑았다가 다시 꽂은 후 연결하십시오."
-        case .sessionFailureDetails: return "세부 정보"
+        case .detailsLabel: return "세부 정보"
         case .done: return "완료"
         case .layoutChooserTitle: return "화면 스타일 선택"
         case .layoutChooserSubtitle: return "설정에서 언제든지 변경할 수 있습니다."
@@ -2226,7 +2221,6 @@ extension L10nKey {
         case .simpleNoDevice: return "장치 없음"
         case .simpleNoDeviceHint: return "휴대폰을 연결하고 USB 테더링을 켜십시오"
         case .simpleDeviceReady: return "연결 준비됨"
-        case .simpleDeviceConnected: return "연결됨"
         case .simpleChooseDevice: return "장치 선택"
         case .simpleUseAddress: return "이번 세션에 %1$@ 사용"
         case .simpleNeedsAddress: return "이 장치에는 주소가 필요합니다. 네트워크 설정에서 설정하십시오."
@@ -2246,7 +2240,6 @@ extension L10nKey {
         case .chartRate: return "속도"
         case .chartDirection: return "방향"
         case .throughputCollecting: return "수집 중…"
-        case .throughputPlaceholder: return "연결하면 실시간 처리량이 표시됩니다"
         case .totalDownstream: return "총 다운로드"
         case .totalUpstream: return "총 업로드"
         case .downstreamFrames: return "다운로드 프레임"

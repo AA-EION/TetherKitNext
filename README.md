@@ -167,7 +167,7 @@ The detailed layout's sidebar has five pages:
 | **Device** | Choose which phone to use (if you have several), plus a couple of advanced options |
 | **Network** | Automatic (DHCP) or a manual/static IP, DNS servers, and whether to send *all* traffic through the phone |
 | **Activity** | A live log, useful when something goes wrong |
-| **Settings** | Background component, command-line tool, language, menu bar, start at login, advanced tools, updates |
+| **Settings** | Language, automatic connection, menu bar, start at login, advanced tools, layout, updates, command-line tool, background component |
 
 **Advanced tools (optional).** Turn on *Settings › Show advanced tools* to add an **Advanced**
 section to the sidebar. Its first page, **Interfaces**, lists every network interface on your Mac

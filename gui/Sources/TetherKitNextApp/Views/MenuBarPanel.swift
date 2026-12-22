@@ -102,7 +102,7 @@ struct MenuBarPanel: View {
     private var idleHint: some View {
         Text(model.devices.isEmpty
              ? L(.menuBarNoDevice)
-             : L(.menuBarReady, model.devices.first?.displayName ?? ""))
+             : L(.menuBarReady, (model.selectedDevice ?? model.devices.first)?.displayName ?? ""))
             .font(.caption)
             .foregroundStyle(.secondary)
             .lineLimit(2)

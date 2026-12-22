@@ -46,15 +46,17 @@ struct FailureBanner: View {
             .help(style == .menuBar ? failure.message : "")
 
             if style != .menuBar {
-                DisclosureGroup(L(.sessionFailureDetails), isExpanded: $showsDetails) {
+                DisclosureGroup(L(.detailsLabel), isExpanded: $showsDetails) {
                     ScrollView {
                         Text(failure.message)
                             .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
+                            // On the simple view's colored panel secondary text falls below 4.5:1.
+                            .foregroundStyle(style == .centered ? .primary : .secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                     }
-                    .frame(maxHeight: 80)
+                    // The simple window is fixed-size, so its expanded details stay short and scroll.
+                    .frame(maxHeight: style == .centered ? 40 : 80)
                 }
                 .font(.footnote)
                 .frame(maxWidth: style == .centered ? 300 : .infinity)
