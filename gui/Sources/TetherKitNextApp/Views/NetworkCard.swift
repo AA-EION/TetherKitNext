@@ -66,7 +66,7 @@ struct NetworkCard: View {
     @ViewBuilder
     private var interfaceBadge: some View {
         if interfaceReady {
-            StatusBadge(text: model.status.systemInterface, color: .accentColor)
+            StatusBadge(text: model.status.systemInterface, color: .secondary)
         }
     }
 
@@ -83,7 +83,7 @@ struct NetworkCard: View {
 
     private var dhcpExplanation: some View {
         VStack(alignment: .leading, spacing: Design.Spacing.tight) {
-            Label(L(.dhcpHelp), systemImage: "wand.and.stars")
+            Text(L(.dhcpHelp))
                 .font(.callout)
             Text(L(.dhcpTooltip))
                 .font(.footnote)
@@ -291,7 +291,7 @@ private struct EffectiveStateView: View {
                 Text(L(.currentlyEffective))
                     .font(.subheadline.weight(.medium))
                 if !state.method.isEmpty {
-                    StatusBadge(text: state.method, color: .accentColor)
+                    StatusBadge(text: state.method, color: .secondary)
                 }
                 if !state.serviceState.isEmpty {
                     StatusBadge(text: state.serviceState,

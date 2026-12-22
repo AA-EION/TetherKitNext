@@ -31,7 +31,6 @@ struct OnboardingView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .background(backdrop)
     }
 
     private var header: some View {
@@ -172,12 +171,6 @@ struct OnboardingView: View {
         .primaryActionButtonStyle()
         .controlSize(.large)
         .disabled(model.isBusy)
-    }
-
-    private var backdrop: some View {
-        LinearGradient(colors: [Color.accentColor.opacity(0.14), .clear],
-                       startPoint: .top, endPoint: .center)
-            .ignoresSafeArea()
     }
 }
 

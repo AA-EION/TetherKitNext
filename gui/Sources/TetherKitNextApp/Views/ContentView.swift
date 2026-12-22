@@ -316,11 +316,23 @@ struct ConnectButton: View {
             }
             .padding(.horizontal, 4)
         }
-        .primaryActionButtonStyle()
-        .tint(isRunning ? .red : .accentColor)
+        .modifier(ConnectButtonStyle(isRunning: isRunning))
         .disabled(model.isBusy || isTransitional || (!isRunning && model.devices.isEmpty))
         .help(model.devices.isEmpty && !isRunning ? L(.connectDisabledHint) : "")
         .keyboardShortcut(.return, modifiers: .command)
+    }
+}
+
+/// Prominent while there is something to connect; plain once connected, where the button is no longer the main thing.
+private struct ConnectButtonStyle: ViewModifier {
+    let isRunning: Bool
+
+    func body(content: Content) -> some View {
+        if isRunning {
+            content.secondaryActionButtonStyle()
+        } else {
+            content.primaryActionButtonStyle()
+        }
     }
 }
 
@@ -349,8 +361,7 @@ private struct SidebarStatus: View {
         }
         .padding(.horizontal, Design.Spacing.small)
         .padding(.vertical, Design.Spacing.tight)
-        .glassSurface(cornerRadius: Design.Radius.control,
-                      tint: model.status.runState == .running ? .green : nil)
+        .glassSurface(cornerRadius: Design.Radius.control)
     }
 }
 
@@ -371,7 +382,7 @@ private struct HelperMismatchBanner: View {
                 .help(L(.helperVersionMismatchTooltip, mismatch.installed, mismatch.expected))
         }
         .padding(Design.Spacing.small)
-        .glassSurface(cornerRadius: Design.Radius.control, tint: .orange)
+        .glassSurface(cornerRadius: Design.Radius.control)
     }
 }
 

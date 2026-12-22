@@ -12,8 +12,8 @@ struct StatusHeroCard: View {
     private var accent: Color { Design.accent(for: model.status.runState) }
 
     var body: some View {
-        // The hero is status chrome, not content: it floats on Liquid Glass
-        // tinted with the connection state. Connect/Disconnect is here as the
+        // The hero is status chrome, not content: it floats on Liquid Glass; only
+        // the ring carries the state's color. Connect/Disconnect is here as the
         // obvious primary action; the other pages have it in the toolbar.
         HStack(alignment: .center, spacing: Design.Spacing.large) {
             StatusRing(status: model.status, accent: accent)
@@ -30,8 +30,7 @@ struct StatusHeroCard: View {
         }
         .padding(Design.Spacing.large)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassSurface(cornerRadius: Design.Radius.hero,
-                      tint: model.status.runState == .idle ? nil : accent)
+        .glassSurface(cornerRadius: Design.Radius.hero)
     }
 
     private var headline: some View {

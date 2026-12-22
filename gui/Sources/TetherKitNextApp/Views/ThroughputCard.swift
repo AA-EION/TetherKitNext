@@ -17,8 +17,7 @@ struct ThroughputCard: View {
     private var hasData: Bool { !model.throughputHistory.isEmpty }
 
     var body: some View {
-        Card(title: L(.throughputSectionTitle), systemImage: "chart.line.uptrend.xyaxis",
-             accessory: AnyView(liveBadge)) {
+        Card(title: L(.throughputSectionTitle), systemImage: "chart.line.uptrend.xyaxis") {
             VStack(alignment: .leading, spacing: Design.Spacing.medium) {
                 rateRow
                 chart
@@ -36,20 +35,15 @@ struct ThroughputCard: View {
         }
     }
 
-    private var liveBadge: some View {
-        StatusBadge(text: L(.throughputLive), color: .green)
-    }
-
     private var rateRow: some View {
         HStack(spacing: Design.Spacing.medium) {
             MetricTile(caption: L(.throughputDownstream),
                        value: Format.bitrate(model.throughput.receiveBitsPerSecond),
                        systemImage: "arrow.down",
-                       tint: .blue)
+                       tint: .accentColor)
             MetricTile(caption: L(.throughputUpstream),
                        value: Format.bitrate(model.throughput.transmitBitsPerSecond),
-                       systemImage: "arrow.up",
-                       tint: .purple)
+                       systemImage: "arrow.up")
         }
     }
 
@@ -61,20 +55,20 @@ struct ThroughputCard: View {
                     AreaMark(x: .value(L(.chartTime), sample.timestamp),
                              y: .value(L(.chartRate), sample.receiveBitsPerSecond))
                         .foregroundStyle(
-                            .linearGradient(colors: [.blue.opacity(0.35), .blue.opacity(0.02)],
+                            .linearGradient(colors: [.accentColor.opacity(0.25), .accentColor.opacity(0.02)],
                                             startPoint: .top, endPoint: .bottom))
                         .interpolationMethod(.monotone)
 
                     LineMark(x: .value(L(.chartTime), sample.timestamp),
                              y: .value(L(.chartRate), sample.receiveBitsPerSecond),
                              series: .value(L(.chartDirection), L(.downstreamShort)))
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(Color.accentColor)
                         .interpolationMethod(.monotone)
 
                     LineMark(x: .value(L(.chartTime), sample.timestamp),
                              y: .value(L(.chartRate), sample.transmitBitsPerSecond),
                              series: .value(L(.chartDirection), L(.upstreamShort)))
-                        .foregroundStyle(.purple)
+                        .foregroundStyle(Color.secondary)
                         .interpolationMethod(.monotone)
                 }
             }

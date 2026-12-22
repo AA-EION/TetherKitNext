@@ -53,19 +53,16 @@ enum Design {
         }
     }
 
-    /// The fill of the connected power button. White text on it must stay at least 4.5:1 (WCAG AA): system green
-    /// is only ~2.2:1. The light end is #1D8639 (4.6:1 with white), the dark end #17702F.
+    /// Color rule for the whole app: neutral by default; the user's accent color for selection and the main action;
+    /// green only for "connected"; orange and red only for problems. Nothing is colored for decoration.
+    ///
+    /// The fill of the connected power button: white text on it is at least 4.5:1 (system green is only ~2.2:1).
     static let connectedGreen = Color(red: 23 / 255, green: 112 / 255, blue: 47 / 255)
-    static let connectedGreenLight = Color(red: 29 / 255, green: 134 / 255, blue: 57 / 255)
 
-    /// Deep state colors for the simple view's status panel, each at least 4.5:1 with white text (WCAG AA).
-    static let panelBlue = Color(red: 0 / 255, green: 92 / 255, blue: 204 / 255)
-    static let panelOrange = Color(red: 179 / 255, green: 84 / 255, blue: 0 / 255)
-    static let panelRed = Color(red: 179 / 255, green: 38 / 255, blue: 30 / 255)
-
-    static var connectedGradient: LinearGradient {
-        LinearGradient(colors: [connectedGreenLight, connectedGreen],
-                       startPoint: .top, endPoint: .bottom)
+    /// The inverse of the window: near-black in light mode, near-white in dark mode. For surfaces that must stand
+    /// out without a hue (the simple view's status panel and its Connect button). `content` goes on top of it.
+    static func inverse(_ scheme: ColorScheme) -> (fill: Color, content: Color, scheme: ColorScheme) {
+        scheme == .dark ? (Color(white: 0.9), .black, .light) : (Color(white: 0.16), .white, .dark)
     }
 
     static func statusLabel(for status: SessionStatus) -> String {

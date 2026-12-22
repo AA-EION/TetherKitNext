@@ -13,7 +13,7 @@ struct SupportCard: View {
             HStack(alignment: .center, spacing: Design.Spacing.medium) {
                 Image(systemName: "heart.fill")
                     .font(.title2)
-                    .foregroundStyle(.pink)
+                    .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -32,7 +32,6 @@ struct SupportCard: View {
                     Label(L(.donateViaPayPal), systemImage: "heart")
                 }
                 .buttonStyle(.bordered)
-                .tint(.pink)
             }
             .padding(Design.Spacing.section)
             .padding(.trailing, Design.Spacing.small)
@@ -74,7 +73,6 @@ struct SupportFooter: View {
                         .labelStyle(.titleAndIcon)
                 }
                 .buttonStyle(.link)
-                .tint(.pink)
                 SupportDismissButton { model.dismissSupportPrompt() }
             }
             .font(.footnote)

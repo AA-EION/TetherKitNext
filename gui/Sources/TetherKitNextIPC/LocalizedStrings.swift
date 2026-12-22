@@ -304,7 +304,6 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case autoConnectWaiting
     case powerButtonLabel
     case throughputSectionTitle
-    case throughputLive
     case throughputDownstream
     case throughputUpstream
     case throughputDownstreamFPS
@@ -636,7 +635,6 @@ extension L10nKey {
         case .autoConnectWaiting: return "Not connecting automatically: this Mac is already on Wi-Fi or Ethernet."
         case .powerButtonLabel: return "Connection"
         case .throughputSectionTitle: return "Throughput"
-        case .throughputLive: return "Live"
         case .throughputDownstream: return "Down (device → Mac)"
         case .throughputUpstream: return "Up (Mac → device)"
         case .throughputDownstreamFPS: return "Down frame rate"
@@ -955,7 +953,6 @@ extension L10nKey {
         case .autoConnectWaiting: return "No se conecta automáticamente: este Mac ya tiene Wi-Fi o Ethernet."
         case .powerButtonLabel: return "Conexión"
         case .throughputSectionTitle: return "Rendimiento"
-        case .throughputLive: return "En vivo"
         case .throughputDownstream: return "Bajada (dispositivo → Mac)"
         case .throughputUpstream: return "Subida (Mac → dispositivo)"
         case .throughputDownstreamFPS: return "Tasa de tramas de bajada"
@@ -1274,7 +1271,6 @@ extension L10nKey {
         case .autoConnectWaiting: return "未自动连接：本 Mac 已连接 Wi-Fi 或以太网。"
         case .powerButtonLabel: return "连接"
         case .throughputSectionTitle: return "吞吐"
-        case .throughputLive: return "实时"
         case .throughputDownstream: return "下行（设备 → 本机）"
         case .throughputUpstream: return "上行（本机 → 设备）"
         case .throughputDownstreamFPS: return "下行帧率"
@@ -1593,7 +1589,6 @@ extension L10nKey {
         case .autoConnectWaiting: return "自動接続していません：この Mac はすでに Wi-Fi または Ethernet に接続しています。"
         case .powerButtonLabel: return "接続"
         case .throughputSectionTitle: return "スループット"
-        case .throughputLive: return "リアルタイム"
         case .throughputDownstream: return "下り (デバイス → Mac)"
         case .throughputUpstream: return "上り (Mac → デバイス)"
         case .throughputDownstreamFPS: return "下りフレームレート"
@@ -1912,7 +1907,6 @@ extension L10nKey {
         case .autoConnectWaiting: return "Keine automatische Verbindung: Dieser Mac ist bereits über WLAN oder Ethernet verbunden."
         case .powerButtonLabel: return "Verbindung"
         case .throughputSectionTitle: return "Durchsatz"
-        case .throughputLive: return "Echtzeit"
         case .throughputDownstream: return "Down (Gerät → Mac)"
         case .throughputUpstream: return "Up (Mac → Gerät)"
         case .throughputDownstreamFPS: return "Down-Framerate"
@@ -2231,7 +2225,6 @@ extension L10nKey {
         case .autoConnectWaiting: return "자동으로 연결하지 않음: 이 Mac은 이미 Wi-Fi 또는 이더넷에 연결되어 있습니다."
         case .powerButtonLabel: return "연결"
         case .throughputSectionTitle: return "처리량"
-        case .throughputLive: return "실시간"
         case .throughputDownstream: return "다운로드 (장치 → Mac)"
         case .throughputUpstream: return "업로드 (Mac → 장치)"
         case .throughputDownstreamFPS: return "다운로드 프레임 레이트"

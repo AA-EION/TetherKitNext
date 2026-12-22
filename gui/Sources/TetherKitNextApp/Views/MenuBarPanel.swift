@@ -86,9 +86,9 @@ struct MenuBarPanel: View {
     @ViewBuilder
     private var runningDetails: some View {
         speedRow(symbol: "arrow.down", caption: L(.downstreamShort),
-                 bitsPerSecond: model.throughput.receiveBitsPerSecond, tint: .blue)
+                 bitsPerSecond: model.throughput.receiveBitsPerSecond)
         speedRow(symbol: "arrow.up", caption: L(.upstreamShort),
-                 bitsPerSecond: model.throughput.transmitBitsPerSecond, tint: .purple)
+                 bitsPerSecond: model.throughput.transmitBitsPerSecond)
 
         if !status.systemInterface.isEmpty {
             Text("\(status.systemInterface) · "
@@ -162,12 +162,11 @@ struct MenuBarPanel: View {
         .accessibilityLabel(L(.languageMenuTitle))
     }
 
-    private func speedRow(symbol: String, caption: String, bitsPerSecond: Double,
-                          tint: Color) -> some View {
+    private func speedRow(symbol: String, caption: String, bitsPerSecond: Double) -> some View {
         HStack(spacing: Design.Spacing.small) {
             Image(systemName: symbol)
                 .font(.caption)
-                .foregroundStyle(tint)
+                .foregroundStyle(.secondary)
                 .frame(width: 14)
             Text(caption)
                 .font(.callout)
@@ -175,7 +174,6 @@ struct MenuBarPanel: View {
             Spacer()
             Text(Format.bitrate(bitsPerSecond))
                 .font(.callout.monospacedDigit())
-                .foregroundStyle(tint)
         }
     }
 }

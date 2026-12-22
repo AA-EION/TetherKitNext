@@ -233,7 +233,6 @@ struct SettingsPage: View {
         Section(L(.settingsDonationSection)) {
             VStack(alignment: .leading, spacing: Design.Spacing.small) {
                 Label(L(.donationTitle), systemImage: "heart.fill")
-                    .foregroundStyle(.pink)
                     .font(.headline)
 
                 Text(L(.donationExplanation))
@@ -247,8 +246,7 @@ struct SettingsPage: View {
                     } label: {
                         Label(L(.donateViaPayPal), systemImage: "heart.fill")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.pink)
+                    .buttonStyle(.bordered)
 
                     Button(copiedPayPal ? L(.copied) : L(.copyPayPalEmail)) {
                         NSPasteboard.general.clearContents()

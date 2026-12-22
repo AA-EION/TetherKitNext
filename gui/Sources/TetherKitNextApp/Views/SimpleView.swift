@@ -16,15 +16,13 @@ import TetherKitNextUIModel
 ///   * a pending app update or background-component restart (dot on the gear),
 ///   * after an update, a one-line, dismissible support link (`SupportFooter`).
 ///
-/// It should feel alive without costing anything while hidden: the light around the button takes the state's color
-/// and, while connected, brightens with the traffic; the window carries a faint wash of the same color; the state
-/// sits in a contrasting panel along the bottom (at least a third of the window), which while connected also shows
-/// both speeds, the last minute of traffic and the session time. The title bar holds the app name and the gear.
+/// Follows the color rule in `Design`: the only hue is the green button while connected, plus the red
+/// symbol of a failure. The state sits in a contrasting panel along the bottom, which while connected also shows both
+/// speeds, the last minute of traffic and the session time. The title bar holds the app name and the gear.
 struct SimpleView: View {
     @Bindable var model: AppModel
     let requestHelperUpdate: () -> Void
     @State private var showingSettings = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
     /// Content size; the title bar with the gear sits on top of it.
@@ -41,7 +39,6 @@ struct SimpleView: View {
                 deviceChip
                 Spacer(minLength: 12)
                 PowerButton(model: model)
-                    .background { StateGlow(color: mood.color, intensity: mood.intensity) }
                 Spacer(minLength: 0)
                 // A failure or a running session needs a taller panel, so the support line waits.
                 if model.lastFailure == nil, !isRunning {
@@ -55,13 +52,6 @@ struct SimpleView: View {
             statusPanel
         }
         .frame(width: Self.windowSize.width, height: Self.windowSize.height)
-        .background {
-            // The window takes on a faint wash of the state color, so the state reads from across the room.
-            LinearGradient(colors: [mood.color.opacity(0.14), mood.color.opacity(0.02)],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
-        }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.8), value: mood)
         .animation(.smooth(duration: 0.25), value: model.supportAppearance)
         // The window title is the app's name; without one it would keep the last detailed-layout page title.
         .navigationTitle(Text(verbatim: "TetherKitNext"))
@@ -77,54 +67,28 @@ struct SimpleView: View {
         }
     }
 
-    // MARK: Mood
-
-    /// The color and strength of the light around the power button. While connected the strength follows the
-    /// traffic, so the window visibly breathes with use without running an animation of its own.
-    private struct Mood: Equatable {
-        var color: Color
-        var intensity: Double
-    }
-
-    private var mood: Mood {
-        let working = runState.isTransitional || model.isStartingSession
-        if working { return Mood(color: .orange, intensity: 0.8) }
-        if isRunning {
-            let total = model.throughput.receiveBitsPerSecond + model.throughput.transmitBitsPerSecond
-            // log scale: idle keep-alives give a soft glow, a busy link (hundreds of Mbps) a full one.
-            let activity = min(1, log10(1 + total) / 9)
-            return Mood(color: Design.connectedGreenLight, intensity: 0.45 + 0.55 * activity)
-        }
-        if model.lastFailure != nil { return Mood(color: .red, intensity: 0.45) }
-        if !model.devices.isEmpty { return Mood(color: .accentColor, intensity: 0.6) }
-        return Mood(color: .gray, intensity: 0.3)
-    }
-
     // MARK: Device
 
     @ViewBuilder
     private var deviceChip: some View {
         VStack(spacing: Design.Spacing.tight) {
             if isRunning || runState.isTransitional {
-                chip(title: connectedDeviceName, tint: isRunning ? .green : .orange)
+                chip(title: connectedDeviceName)
             } else if model.devices.isEmpty {
                 plugInIllustration
             } else if model.devices.count == 1, let device = model.devices.first {
-                chip(title: device.displayName, tint: .accentColor)
+                chip(title: device.displayName)
             } else {
                 devicePicker
             }
         }
     }
 
-    /// Mac, cable, phone: what to do, drawn instead of a "No device" label. The cable pulses gently (not with
-    /// Reduce Motion).
+    /// Mac, cable, phone: what to do, drawn instead of a "No device" label.
     private var plugInIllustration: some View {
         HStack(spacing: Design.Spacing.small) {
             Image(systemName: "laptopcomputer")
             Image(systemName: "cable.connector.horizontal")
-                .foregroundStyle(.tint)
-                .symbolEffect(.pulse, options: .repeating, isActive: !reduceMotion)
             Image(systemName: "iphone")
         }
         .font(.system(size: 26, weight: .light))
@@ -145,15 +109,12 @@ struct SimpleView: View {
     }
 
     /// The device's name only; its state is the status panel's job.
-    private func chip(title: String, tint: Color) -> some View {
+    private func chip(title: String) -> some View {
         HStack(spacing: Design.Spacing.tight) {
             Image(systemName: "iphone")
             Text(title).fontWeight(.medium).lineLimit(1)
         }
         .font(.callout)
-        .padding(.horizontal, Design.Spacing.medium)
-        .padding(.vertical, Design.Spacing.tight)
-        .glassCapsule(tint: tint)
         .accessibilityElement(children: .combine)
     }
 
@@ -162,7 +123,7 @@ struct SimpleView: View {
     /// macOS, so the chip is not put inside the menu.
     private var devicePicker: some View {
         HStack(spacing: Design.Spacing.tight) {
-            chip(title: model.selectedDevice?.displayName ?? L(.simpleChooseDevice), tint: .accentColor)
+            chip(title: model.selectedDevice?.displayName ?? L(.simpleChooseDevice))
             Menu {
                 Picker(L(.simpleChooseDevice), selection: $model.selectedDeviceID) {
                     ForEach(model.devices) { device in
@@ -186,13 +147,12 @@ struct SimpleView: View {
 
     // MARK: Status
 
-    /// The state, in a panel along the bottom (at least a third of the window) filled with a color that
-    /// contrasts with the window: a deep shade of the state color, or with no device the inverse of the
-    /// window (dark in light mode, light in dark mode). The panel forces the matching color scheme, so its
-    /// text and controls stay readable. Text in it uses the primary style only: secondary text drops to about
-    /// 3:1 on the deep shades, below the 4.5:1 minimum; size sets the hierarchy instead.
+    /// The state, in a panel along the bottom (at least a third of the window) in the inverse of the window's color
+    /// (`Design.inverse`), the same in every state: the words and the button say what is going on, not the hue. The
+    /// panel forces the matching color scheme so text and controls stay readable. Text in it uses the primary
+    /// style only; size sets the hierarchy.
     private var statusPanel: some View {
-        let style = panelStyle
+        let style = Design.inverse(colorScheme)
         return VStack(spacing: Design.Spacing.small) {
             Spacer(minLength: 0)
             statusBlock
@@ -202,28 +162,16 @@ struct SimpleView: View {
         .padding(.vertical, Design.Spacing.medium)
         .frame(maxWidth: .infinity, minHeight: Self.windowSize.height / 3)
         .fixedSize(horizontal: false, vertical: true)
-        .background(style.color,
-                    in: UnevenRoundedRectangle(topLeadingRadius: Design.Radius.hero,
-                                               topTrailingRadius: Design.Radius.hero, style: .continuous))
+        // Square on top; the window itself rounds the bottom corners.
+        .background { Rectangle().fill(style.fill).ignoresSafeArea(edges: .bottom) }
         .environment(\.colorScheme, style.scheme)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: style.color)
-    }
-
-    private var panelStyle: (color: Color, scheme: ColorScheme) {
-        if runState.isTransitional || model.isStartingSession {
-            return (Design.panelOrange, .dark)
-        }
-        if isRunning { return (Design.connectedGreen, .dark) }
-        if model.lastFailure != nil { return (Design.panelRed, .dark) }
-        if !model.devices.isEmpty { return (Design.panelBlue, .dark) }
-        return colorScheme == .dark ? (Color(white: 0.9), .light) : (Color(white: 0.16), .dark)
     }
 
     @ViewBuilder
     private var statusBlock: some View {
         VStack(spacing: Design.Spacing.small) {
             if let failure = model.lastFailure, !isRunning, !runState.isTransitional {
-                FailureBanner(failure: failure, style: .centered, iconTint: .primary) { model.dismissFailure() }
+                FailureBanner(failure: failure, style: .centered) { model.dismissFailure() }
             } else {
                 Label(panelTitle, systemImage: Design.statusSymbol(for: model.status))
                     .font(.title3.weight(.semibold))
@@ -323,6 +271,7 @@ struct SimpleView: View {
 /// does not rely on color alone.
 private struct PowerButton: View {
     var model: AppModel
+    @Environment(\.colorScheme) private var colorScheme
 
     private static let diameter: CGFloat = 150
 
@@ -345,6 +294,7 @@ private struct PowerButton: View {
         let working = workingLabel
         let isWorking = working != nil
         let canStart = !model.devices.isEmpty
+        let inverse = Design.inverse(colorScheme)
         let label: L10nKey = working ?? (isRunning ? .disconnect : .connect)
 
         Button {
@@ -359,17 +309,12 @@ private struct PowerButton: View {
             }
         } label: {
             ZStack {
+                // Solid when it can be pressed, an outline while working or with nothing to connect.
                 Circle()
-                    .fill(isWorking ? AnyShapeStyle(Color.orange.opacity(0.12))
-                          : isRunning ? AnyShapeStyle(Design.connectedGradient)
-                          : canStart ? AnyShapeStyle(Color.accentColor.opacity(0.12))
-                                     : AnyShapeStyle(.quaternary))
+                    .fill(isWorking ? Color.clear : isRunning ? Design.connectedGreen : canStart ? inverse.fill : Color.clear)
                 Circle()
-                    .strokeBorder(isWorking ? Color.orange
-                                  : isRunning ? Design.connectedGreen.opacity(0.35)
-                                  : canStart ? Color.accentColor.opacity(0.6)
-                                             : Color.secondary.opacity(0.25),
-                                  lineWidth: isWorking ? 4 : 3)
+                    .strokeBorder(Color.primary.opacity(isWorking ? 0.3 : isRunning || canStart ? 0 : 0.5),
+                                  lineWidth: 2)
                 if isWorking {
                     PulsingRing(diameter: Self.diameter)
                 }
@@ -382,15 +327,13 @@ private struct PowerButton: View {
                         .minimumScaleFactor(0.8)
                         .padding(.horizontal, Design.Spacing.small)
                 }
-                .foregroundStyle(isRunning && !isWorking ? AnyShapeStyle(.white)
-                                                         : AnyShapeStyle(.primary))
+                .foregroundStyle(isWorking ? Color.primary : isRunning ? Color.white
+                                 : canStart ? inverse.content : Color.primary)
             }
             .frame(width: Self.diameter, height: Self.diameter)
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .shadow(color: isRunning && !isWorking ? Design.connectedGreen.opacity(0.35) : .clear,
-                radius: 16)
         .opacity(!isRunning && !canStart ? 0.45 : 1)
         .disabled(!isRunning && !canStart)
         .animation(.smooth(duration: 0.3), value: isRunning)
@@ -403,14 +346,15 @@ private struct PowerButton: View {
     }
 }
 
-/// An expanding ring while connecting or disconnecting.
+/// An expanding ring while connecting or disconnecting; a still one with Reduce Motion.
 private struct PulsingRing: View {
     let diameter: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Circle()
-            .stroke(Color.orange, lineWidth: 5)
-            .phaseAnimator([false, true]) { ring, expanded in
+            .stroke(Color.primary, lineWidth: 3)
+            .phaseAnimator(reduceMotion ? [false] : [false, true]) { ring, expanded in
                 ring
                     .scaleEffect(expanded ? 1.16 : 1)
                     .opacity(expanded ? 0 : 1)
@@ -418,21 +362,6 @@ private struct PulsingRing: View {
                 expanded ? .easeOut(duration: 1.1) : .linear(duration: 0.01)
             }
             .frame(width: diameter, height: diameter)
-    }
-}
-
-/// Soft light behind the power button (see `SimpleView.mood`).
-private struct StateGlow: View {
-    let color: Color
-    let intensity: Double
-
-    var body: some View {
-        Circle()
-            .fill(RadialGradient(colors: [color.opacity(0.42 * intensity), color.opacity(0)],
-                                 center: .center, startRadius: 60, endRadius: 165))
-            .frame(width: 330, height: 330)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
     }
 }
 
@@ -483,7 +412,7 @@ private struct LiveTrafficCard: View {
 }
 
 /// The last minute of traffic as two small area lines (down in the text color, up dimmer, so they read on the
-/// colored status panel), scaled to the busiest sample.
+/// status panel), scaled to the busiest sample.
 private struct TrafficSparkline: View {
     let samples: [ThroughputSample]
 

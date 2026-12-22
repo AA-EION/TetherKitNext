@@ -10,6 +10,7 @@ import TetherKitNextUIModel
 /// card changes.
 struct LayoutPreview: View {
     let style: InterfaceStyle
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         ZStack {
@@ -29,28 +30,28 @@ struct LayoutPreview: View {
     private var simple: some View {
         GeometryReader { geometry in
             let side = min(geometry.size.width, geometry.size.height)
+            let inverse = Design.inverse(colorScheme)
             VStack(spacing: 0) {
                 VStack(spacing: side * 0.05) {
                     Capsule().fill(.quaternary)
                         .frame(width: side * 0.42, height: side * 0.07)
                     ZStack {
-                        Circle().fill(Design.connectedGradient)
+                        Circle().fill(inverse.fill)
                         Image(systemName: "power")
                             .font(.system(size: side * 0.13, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(inverse.content)
                     }
                     .frame(width: side * 0.34, height: side * 0.34)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // The status panel along the bottom.
                 VStack(spacing: side * 0.04) {
-                    Capsule().fill(.white.opacity(0.85)).frame(width: side * 0.32, height: side * 0.05)
-                    Capsule().fill(.white.opacity(0.45)).frame(width: side * 0.5, height: side * 0.04)
+                    Capsule().fill(inverse.content.opacity(0.85)).frame(width: side * 0.32, height: side * 0.05)
+                    Capsule().fill(inverse.content.opacity(0.45)).frame(width: side * 0.5, height: side * 0.04)
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: geometry.size.height * 0.3)
-                .background(Design.connectedGreen,
-                            in: UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8))
+                .background(inverse.fill)
             }
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(alignment: .topTrailing) {
@@ -214,7 +215,7 @@ struct LayoutAnnouncementSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Design.Spacing.medium) {
-            Label(L(.layoutAnnouncementTitle), systemImage: "sparkles")
+            Text(L(.layoutAnnouncementTitle))
                 .font(.title2.weight(.semibold))
             Text(L(.layoutAnnouncementBody))
                 .foregroundStyle(.secondary)
