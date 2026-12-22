@@ -25,8 +25,12 @@ struct SimpleView: View {
     @State private var showingSettings = false
     @Environment(\.colorScheme) private var colorScheme
 
-    /// Content size; the title bar with the gear sits on top of it.
-    static let windowSize = CGSize(width: 380, height: 440)
+    /// The whole window, title bar included. The content fills whatever the title bar leaves: a fixed content height
+    /// overflows by the title bar's height on macOS versions that do not grow the window for it.
+    static let windowSize = CGSize(width: 380, height: 492)
+    /// What the content needs; low enough that it never makes the window grow past `windowSize`.
+    static let minimumContentHeight: CGFloat = 400
+    private static let panelMinimumHeight: CGFloat = 148
 
     private var runState: RunState { model.status.runState }
     private var isRunning: Bool { runState == .running }
@@ -51,7 +55,8 @@ struct SimpleView: View {
 
             statusPanel
         }
-        .frame(width: Self.windowSize.width, height: Self.windowSize.height)
+        .frame(width: Self.windowSize.width)
+        .frame(maxHeight: .infinity)
         .animation(.smooth(duration: 0.25), value: model.supportAppearance)
         // The window title is the app's name; without one it would keep the last detailed-layout page title.
         .navigationTitle(Text(verbatim: "TetherKitNext"))
@@ -160,7 +165,7 @@ struct SimpleView: View {
         }
         .padding(.horizontal, Design.Spacing.large)
         .padding(.vertical, Design.Spacing.medium)
-        .frame(maxWidth: .infinity, minHeight: Self.windowSize.height / 3)
+        .frame(maxWidth: .infinity, minHeight: Self.panelMinimumHeight)
         .fixedSize(horizontal: false, vertical: true)
         // Square on top; the window itself rounds the bottom corners.
         .background { Rectangle().fill(style.fill).ignoresSafeArea(edges: .bottom) }

@@ -189,7 +189,7 @@ private struct MainWindowRoot: View {
             }
         }
         .frame(minWidth: compact ? SimpleView.windowSize.width : Design.Window.minWidth,
-               minHeight: compact ? SimpleView.windowSize.height : Design.Window.minHeight)
+               minHeight: compact ? SimpleView.minimumContentHeight : Design.Window.minHeight)
         .onAppear {
             MainWindowController.shared?.applyLayout(compact: compact, animate: false)
         }
