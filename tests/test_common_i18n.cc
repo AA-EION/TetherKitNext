@@ -1,14 +1,16 @@
 // Consistency check of the message table.
 //
-// * The sole reason this suite exists *
+// The sole reason this suite exists:
 //
-//   The format strings of Tr() come from a runtime table lookup, and the compiler **can no longer** check whether the placeholders match the arguments --
-//   this is the price paid for replacing std::format with vformat. When placeholders do not match, vformat throws
-//   std::format_error (we swallow it in FormatMessage, degrading to the unsubstituted original text),
-//   so the error quietly turns into "one oddly shaped line in the log", which may go unnoticed for months.
+//   The format strings of Tr() come from a runtime table lookup, and the compiler **can no longer**
+//   check whether the placeholders match the arguments this is the price paid for replacing
+//   std::format with vformat. When placeholders do not match, vformat throws std::format_error (we
+//   swallow it in FormatMessage, degrading to the unsubstituted original text), so the error
+//   quietly turns into "one oddly shaped line in the log", which may go unnoticed for months.
 //
-//   So that safeguard must be made up here: compare, entry by entry, the argument indices and types referenced by the two languages.
-//   Every message added to messages.def is automatically covered by this suite, with no manual registration.
+//   So that safeguard must be made up here: compare, entry by entry, the argument indices and types
+//   referenced by the two languages. Every message added to messages.def is automatically covered
+//   by this suite, with no manual registration.
 #include <cctype>
 #include <cstddef>
 #include <format>
@@ -32,17 +34,20 @@ constexpr std::size_t kMessageCount = static_cast<std::size_t>(Msg::kMessageCoun
 struct ParsedFormat {
   /// Index -> the set of "presentation type" characters used by that index.
   ///
-  /// The presentation type is the last letter of the format spec (`x` / `f` / `d`...), and it determines what type
-  /// the argument must be. Width, alignment and fill are deliberately **not compared**: after a translation changes language, adjusting column width
-  /// is entirely legitimate and does not affect type safety.
+  /// The presentation type is the last letter of the format spec (`x` / `f` / `d`...), and it
+  /// determines what type the argument must be. Width, alignment and fill are **not compared**:
+  /// after a translation changes language, adjusting column width is entirely legitimate and does
+  /// not affect type safety.
   std::map<std::size_t, std::string> types;
-  /// Whether automatic numbering and manual numbering are mixed in the same string (std::format throws directly).
+  /// Whether automatic numbering and manual numbering are mixed in the same string (std::format
+  /// throws directly).
   bool mixed_indexing = false;
   /// Whether there is an unclosed `{`.
   bool malformed = false;
 };
 
-/// Extracts the presentation type character from a format spec. Returns an empty string when there is no spec or the spec ends with a non-letter.
+/// Extracts the presentation type character from a format spec. Returns an empty string when there
+/// is no spec or the spec ends with a non-letter.
 [[nodiscard]] std::string PresentationType(std::string_view spec) {
   if (spec.empty()) {
     return {};
@@ -54,7 +59,8 @@ struct ParsedFormat {
 /// Parses a std::format format string and collects the replacement fields.
 ///
 /// Implements only the syntax subset our messages actually use: `{}`, `{n}`, `{:spec}`, `{n:spec}`,
-/// plus the `{{` / `}}` escapes. Nested dynamic widths (`{:{}}`) do not exist in this table, and their appearance is treated as malformed.
+/// plus the `{{` / `}}` escapes. Nested dynamic widths (`{:{}}`) do not exist in this table, and
+/// their appearance is treated as malformed.
 [[nodiscard]] ParsedFormat ParseFormat(std::string_view text) {
   ParsedFormat parsed;
   std::size_t auto_index = 0;
@@ -116,8 +122,9 @@ struct ParsedFormat {
   return parsed;
 }
 
-/// A readable label for error reports. The message table does not store identifier names (the X-macro expands only the text), so it uses
-/// the ordinal + the beginning of the English text, enough to locate which line of messages.def.
+/// A readable label for error reports. The message table does not store identifier names (the
+/// X-macro expands only the text), so it uses the ordinal + the beginning of the English text,
+/// enough to locate which line of messages.def.
 [[nodiscard]] std::string Label(std::size_t index) {
   const std::string_view english = tetherkitnext::TextIn(Language::kEnglish, static_cast<Msg>(index));
   return std::format("message #{} (\"{}\")", index, english.substr(0, 48));
@@ -127,12 +134,13 @@ struct ParsedFormat {
 
 TEST_SUITE("common.i18n") {
 
-TEST_CASE("语言切换与查表") {
+TEST_CASE("switching language and looking up messages") {
   const Language original = tetherkitnext::GetLanguage();
 
   tetherkitnext::SetLanguage(Language::kChinese);
   CHECK(tetherkitnext::GetLanguage() == Language::kChinese);
-  CHECK(tetherkitnext::Text(Msg::kCoreRunStateRunning) == "运行中");
+  CHECK(tetherkitnext::Text(Msg::kCoreRunStateRunning) ==
+        "运行中");  // the zh table entry ("running")
 
   tetherkitnext::SetLanguage(Language::kEnglish);
   CHECK(tetherkitnext::GetLanguage() == Language::kEnglish);
@@ -141,7 +149,7 @@ TEST_CASE("语言切换与查表") {
   tetherkitnext::SetLanguage(original);
 }
 
-TEST_CASE("Tr 按当前语言渲染并替换参数") {
+TEST_CASE("Tr renders in the current language with arguments substituted") {
   const Language original = tetherkitnext::GetLanguage();
 
   tetherkitnext::SetLanguage(Language::kChinese);
@@ -156,7 +164,7 @@ TEST_CASE("Tr 按当前语言渲染并替换参数") {
   tetherkitnext::SetLanguage(original);
 }
 
-TEST_CASE("每条文案两种语言都非空") {
+TEST_CASE("every message is non-empty in both languages") {
   for (std::size_t i = 0; i < kMessageCount; ++i) {
     const auto id = static_cast<Msg>(i);
     CAPTURE(i);
@@ -165,14 +173,14 @@ TEST_CASE("每条文案两种语言都非空") {
   }
 }
 
-TEST_CASE("越界的 Msg 返回空串而不是崩溃") {
+TEST_CASE("an out-of-range Msg returns an empty string instead of crashing") {
   const auto out_of_range = static_cast<Msg>(kMessageCount);
   CHECK(tetherkitnext::Text(out_of_range).empty());
   CHECK(tetherkitnext::TextIn(Language::kChinese, out_of_range).empty());
 }
 
 // The core of this suite: the thing the compiler no longer checks is checked here entry by entry.
-TEST_CASE("两种语言的占位符下标与类型一致") {
+TEST_CASE("placeholder indices and types match in both languages") {
   for (std::size_t i = 0; i < kMessageCount; ++i) {
     const auto id = static_cast<Msg>(i);
     const ParsedFormat chinese = ParseFormat(tetherkitnext::TextIn(Language::kChinese, id));
@@ -181,21 +189,24 @@ TEST_CASE("两种语言的占位符下标与类型一致") {
     CAPTURE(Label(i));
     CHECK_FALSE(chinese.malformed);
     CHECK_FALSE(english.malformed);
-    // Mixing `{}` and `{0}` in one string makes std::format throw directly, and the compile time cannot stop it.
+    // Mixing `{}` and `{0}` in one string makes std::format throw directly, and the compile time
+    // cannot stop it.
     CHECK_FALSE(chinese.mixed_indexing);
     CHECK_FALSE(english.mixed_indexing);
 
-    // The number and indices of arguments must match exactly: one fewer renders an incomplete sentence, one more throws directly.
+    // The number and indices of arguments must match exactly: one fewer renders an incomplete
+    // sentence, one more throws directly.
     CHECK(chinese.types.size() == english.types.size());
     for (const auto& [index, type] : chinese.types) {
       const auto found = english.types.find(index);
       REQUIRE(found != english.types.end());
-      // Different type characters mean the two sides expect different argument types, so one side is bound to throw.
+      // Different type characters mean the two sides expect different argument types, so one side
+      // is bound to throw.
       CHECK(found->second == type);
     }
 
-    // Indices must be consecutive 0..n-1: leaving a gap std::format can still render, but that means some
-    // argument is ignored by both languages at once, which is almost always a mistake.
+    // Indices must be consecutive 0..n-1: leaving a gap std::format can still render, but that
+    // means some argument is ignored by both languages at once, which is almost always a mistake.
     std::size_t expected = 0;
     for (const auto& [index, type] : chinese.types) {
       CHECK(index == expected);
@@ -204,7 +215,7 @@ TEST_CASE("两种语言的占位符下标与类型一致") {
   }
 }
 
-TEST_CASE("ParseLanguage 认得常见写法") {
+TEST_CASE("ParseLanguage recognizes common spellings") {
   Language language = Language::kEnglish;
 
   CHECK(tetherkitnext::ParseLanguage("zh", &language));
@@ -231,7 +242,7 @@ TEST_CASE("ParseLanguage 认得常见写法") {
   CHECK_FALSE(tetherkitnext::ParseLanguage("zh", nullptr));
 }
 
-TEST_CASE("区域设置串只按 zh 前缀判定") {
+TEST_CASE("locale strings are judged by the zh prefix only") {
   CHECK(tetherkitnext::LanguageFromLocaleString("zh_CN.UTF-8") == Language::kChinese);
   CHECK(tetherkitnext::LanguageFromLocaleString("ZH-hant") == Language::kChinese);
   CHECK(tetherkitnext::LanguageFromLocaleString("en_US.UTF-8") == Language::kEnglish);
@@ -241,19 +252,20 @@ TEST_CASE("区域设置串只按 zh 前缀判定") {
   CHECK(tetherkitnext::LanguageFromLocaleString("en_zh") == Language::kEnglish);
 }
 
-TEST_CASE("语言标签") {
+TEST_CASE("language tags") {
   CHECK(tetherkitnext::LanguageTag(Language::kChinese) == "zh");
   CHECK(tetherkitnext::LanguageTag(Language::kEnglish) == "en");
 }
 
-TEST_CASE("错误上下文的分隔符随语言变化") {
+TEST_CASE("the error context separator follows the language") {
   const Language original = tetherkitnext::GetLanguage();
 
-  // Context() returns a view, so the Error must first be put into a named variable before taking it,
-  // otherwise the temporary is destroyed at the end of the statement and the view dangles on the spot.
+  // Context() returns a view, so the Error must first be put into a named variable before taking
+  // it, otherwise the temporary is destroyed at the end of the statement and the view dangles on
+  // the spot.
   tetherkitnext::SetLanguage(Language::kChinese);
   const tetherkitnext::Error chinese = tetherkitnext::Error::Generic("inner").WithContext("outer");
-  CHECK(chinese.Context().starts_with("outer："));
+  CHECK(chinese.Context().starts_with("outer："));  // zh uses the full-width colon U+FF1A
 
   tetherkitnext::SetLanguage(Language::kEnglish);
   const tetherkitnext::Error english = tetherkitnext::Error::Generic("inner").WithContext("outer");

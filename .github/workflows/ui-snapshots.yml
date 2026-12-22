@@ -1,0 +1,93 @@
+# UI snapshots: every screen of both layouts (setup → layout choice → simple or
+# detailed), in light and dark mode, rendered from sample data by the debug
+# app (`TetherKitNextApp --render-ui-snapshots <dir>`, UISnapshotRenderer.swift).
+# No device, root or background daemon is involved.
+#
+# macOS 26 shows the Liquid Glass design; macOS 15 shows the fallback materials
+# the app uses on older systems. Images and manifest.json are uploaded as
+# artifacts (ui-snapshots-<runner>).
+#
+# On demand only (shared-runner policy, AGENTS.md section 10): run it by hand
+# (Actions › UI snapshots › Run workflow), or add the `ui-snapshots` label to a
+# PR that changes the GUI. It also runs once when such a PR leaves draft.
+# Never re-run it to check a cosmetic tweak: batch UI changes first.
+
+name: UI snapshots
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled, ready_for_review]
+    paths:
+      - "gui/**"
+      - ".github/workflows/ui-snapshots.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  snapshots:
+    name: Snapshots · ${{ matrix.runner }}
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || github.event.action == 'ready_for_review'
+      || (github.event.action == 'labeled' && github.event.label.name == 'ui-snapshots')
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-15]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode 26
+        run: |
+          latest="$(ls -d /Applications/Xcode_26*.app 2>/dev/null \
+            | grep -E '/Xcode_26(\.[0-9]+)*\.app$' | sort -V | tail -1 || true)"
+          [ -n "${latest}" ] || { echo "::error::no Xcode 26 on this runner"; ls -d /Applications/Xcode_*.app; exit 1; }
+          sudo xcode-select -s "${latest}"
+          sw_vers; xcodebuild -version
+
+      - name: Build C++ (native arch)
+        run: |
+          ./scripts/build-libusb.sh "$PWD/build/libusb-universal"
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug \
+            -DLibUSB_ROOT="$PWD/build/libusb-universal" \
+            -DTETHERKITNEXT_BUILD_TESTS=OFF -DTETHERKITNEXT_BUILD_BENCHMARKS=OFF
+          cmake --build build -j"$(sysctl -n hw.ncpu)"
+
+      - name: Build the app (debug)
+        run: TETHERKITNEXT_LIB_DIR="$PWD/build/lib" swift build --package-path gui --product TetherKitNextApp
+
+      - name: Render
+        env:
+          TETHERKITNEXT_LANG: en
+        run: |
+          bin="$(TETHERKITNEXT_LIB_DIR="$PWD/build/lib" swift build --package-path gui --show-bin-path)"
+          out="$PWD/ui-snapshots"
+          # -AppleLanguages: English UI regardless of the runner's locale.
+          perl -e 'alarm 900; exec @ARGV' "$bin/TetherKitNextApp" -AppleLanguages '(en)' \
+            --render-ui-snapshots "$out"
+          ls -la "$out"
+          python3 -c "
+          import json, sys
+          m = json.load(open('$out/manifest.json'))
+          methods = {s['capture'] for s in m['scenes']}
+          print('macOS', m['macOS'], '| scenes', len(m['scenes']), '| capture', methods)
+          sys.exit(1 if 'failed' in methods or not m['scenes'] else 0)
+          "
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: ui-snapshots-${{ matrix.runner }}
+          path: ui-snapshots/
+          if-no-files-found: error
+          retention-days: 30

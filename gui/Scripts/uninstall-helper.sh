@@ -9,8 +9,8 @@
 # is for recovery, and also cleans up what earlier builds left behind:
 #   * TetherKit 0.2.0 betas (before the rename): com.tetherkit.helperd,
 #     /usr/local/bin/tetherkit-cli, /var/run/tetherkit-interfaces;
-#   * upstream TetherKit ≤ 0.1.x: the com.tetherkit.helper LaunchDaemon and its
-#     files in /Library/PrivilegedHelperTools.
+#   * TetherKit ≤ 0.1.x (the original project): the com.tetherkit.helper LaunchDaemon and its files
+#     in /Library/PrivilegedHelperTools.
 set -euo pipefail
 
 log() { printf '\033[32m==>\033[0m %s\n' "$1"; }

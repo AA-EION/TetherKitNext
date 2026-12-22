@@ -83,6 +83,9 @@ tk_usb     ← common, rndis    libusb wrapper (rndis used only for protocol con
 tk_core    ← all of above     Data-path bridge + runtime orchestration
    ↑
 tetherkitnext ← core          CLI executable
+tk_capi    ← core             C ABI, packaged as the shared library libtetherkitnext
+   ↑
+gui/ (Swift) ← libtetherkitnext   App and privileged helper (only `_tk_*` symbols are exported)
 ```
 
 **Keeping `tk_rndis` free of I/O is a deliberate architectural constraint**: it allows the entire RNDIS implementation (including the state machine) to be thoroughly unit-tested on a machine with neither a USB device nor root privileges. For this reason, the `ControlChannel` interface lives in the `rndis` layer (describing RNDIS protocol semantics rather than USB specifics) and is implemented by `tk_usb`.
@@ -277,17 +280,4 @@ In short: **functional ABIs have remained stable for 15+ years and are guarded b
 
 ## 11. Coding Conventions
 
-| Category | Convention | Example |
-|---|---|---|
-| Namespace | `lower_case` | `tetherkitnext::rndis` |
-| Types | `CamelCase` | `PacketMessageWriter` |
-| Functions & Methods (including accessors) | `CamelCase` | `MaxFrameBytes()` |
-| Local variables & parameters | `lower_case` | `frame_length` |
-| Private member variables | `lower_case_` | `bulk_in_endpoint_` |
-| Constants / Enumerator values | `k` + `CamelCase` | `kPacketMsgHeaderBytes` |
-| Files | `snake_case`, `.h` / `.cc` | `packet_codec.h` |
-| Message IDs | `k` + module prefix + `CamelCase` | `kNetBpfBindFailed`, `kCliUnknownOption` |
-
-Accessors also use `CamelCase` (rather than STL-style `lower_case`) so that `readability-identifier-naming` can enforce naming mechanically without manual exceptions.
-
-`.clang-tidy` disables specific checks unsuitable for low-level systems code, with documented rationale for each. In particular, `performance-enum-size` is disabled because protocol enum underlying types **must** match exact wire field widths (LE32 in RNDIS).
+See [AGENTS.md section 4](../AGENTS.md#4-coding-conventions-enforced-by-clang-tidy).

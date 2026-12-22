@@ -1,13 +1,16 @@
-// In-memory loopback link backend -- for offline tests and throughput benchmarks.
+// In-memory loopback link backend: for offline tests and throughput benchmarks.
 //
-// Why it is a must: BpfLink needs root privileges + a real feth interface, while the development machine has neither
-// root nor a USB device. After abstracting the link layer into LinkBackend, the end-to-end logic (the bridge layer's
-// threading model, batching, backpressure, statistics) can be fully tested and benchmarked in any environment.
+// Why it is a must: BpfLink needs root privileges + a real feth interface, while the development
+// machine has neither root nor a USB device. After abstracting the link layer into LinkBackend, the
+// end-to-end logic (the bridge layer's threading model, batching, backpressure, statistics) can be
+// fully tested and benchmarked in any environment.
 //
 // Semantics:
-//   * Frames written by WriteFrames enter the `sent` queue, for tests to assert "what the driver sent toward the host side";
-//   * ReadFrames takes frames from the `inbound` queue, for tests to inject "what the host side sent";
-//   * Both queues are bounded; when full they drop and count -- consistent with real BPF behavior.
+//   * Frames written by WriteFrames enter the `sent` queue, for tests to assert "what the driver
+//     sent toward the host side";
+//   * ReadFrames takes frames from the `inbound` queue, for tests to inject "what the host side
+//     sent";
+//   * Both queues are bounded; when full they drop and count: consistent with real BPF behavior.
 #pragma once
 
 #include <atomic>
@@ -23,8 +26,10 @@ namespace tetherkitnext::net {
 /// Configuration of the loopback backend.
 struct LoopbackConfig {
   std::uint32_t max_frame_bytes = 1518;
-  std::size_t inbound_capacity = 4096;   ///< Upper limit on frames waiting to be taken by ReadFrames.
-  std::size_t sent_capacity = 4096;      ///< Upper limit on frames already written out by WriteFrames.
+  /// Upper limit on frames waiting to be taken by ReadFrames.
+  std::size_t inbound_capacity = 4096;
+  /// Upper limit on frames already written out by WriteFrames.
+  std::size_t sent_capacity = 4096;
   std::size_t max_frames_per_batch = 256;
   /// Whether to claim support for batch writes. Tests need to cover both paths.
   bool report_batch_write = true;
@@ -36,13 +41,15 @@ struct LoopbackConfig {
 /// (consistent with the LinkBackend contract); while PushInbound / DrainSent / Interrupt may be
 /// called from any thread, protected internally by a mutex.
 ///
-/// A mutex is deliberately used here instead of a lock-free queue: this class only serves the **injection side** of tests and benchmarks,
-/// and is not on the data path under test; going lock-free would only add implementation complexity without testing anything more.
+/// A mutex is used here instead of a lock-free queue: this class only serves the **injection side**
+/// of tests and benchmarks, and is not on the data path under test; going lock-free would only add
+/// implementation complexity without testing anything more.
 class LoopbackLink final : public LinkBackend {
  public:
   explicit LoopbackLink(const LoopbackConfig& config = {});
 
-  // Copy and move are already deleted in the base class LinkBackend; they are restated explicitly here to satisfy static analysis.
+  // Copy and move are already deleted in the base class LinkBackend; they are restated explicitly
+  // here to satisfy static analysis.
   LoopbackLink(const LoopbackLink&) = delete;
   LoopbackLink& operator=(const LoopbackLink&) = delete;
   LoopbackLink(LoopbackLink&&) = delete;
@@ -66,7 +73,8 @@ class LoopbackLink final : public LinkBackend {
   // Test injection and observation interfaces
   // ---------------------------------------------------------------------------
 
-  /// Injects one frame "from the host side" for ReadFrames to take out. Returns false when the queue is full.
+  /// Injects one frame "from the host side" for ReadFrames to take out. Returns false when the
+  /// queue is full.
   [[nodiscard]] bool PushInbound(std::span<const std::byte> frame);
 
   /// Takes out and clears all frames "written by the driver to the host side".
@@ -91,7 +99,8 @@ class LoopbackLink final : public LinkBackend {
     return interrupted_.load(std::memory_order_acquire);
   }
 
-  /// Makes WriteFrames return an error starting from the Nth call, for testing the error propagation path.
+  /// Makes WriteFrames return an error starting from the Nth call, for testing the error
+  /// propagation path.
   void FailWritesAfter(std::uint32_t successful_calls) noexcept {
     fail_writes_after_.store(successful_calls, std::memory_order_relaxed);
   }
@@ -105,7 +114,8 @@ class LoopbackLink final : public LinkBackend {
   /// Frames already written out.
   std::vector<std::vector<std::byte>> sent_;
 
-  /// The view returned by ReadFrames must remain valid until the next call, so this batch's data stays here.
+  /// The view returned by ReadFrames must remain valid until the next call, so this batch's data
+  /// stays here.
   std::vector<std::vector<std::byte>> read_storage_;
   std::vector<FrameView> read_views_;
 

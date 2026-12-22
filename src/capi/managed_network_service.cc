@@ -1,10 +1,9 @@
 // Register feth as a real macOS network service while TetherKitNext owns it.
 //
-// `ipconfig set <if> DHCP` publishes a dynamic State:/ service, but no
-// Setup:/Network/Service entry. Packet-tunnel providers can lose that transient
-// interface when NetworkExtension takes over routing. A service in the current
-// SCNetworkSet gives configd the durable interface metadata it needs to preserve
-// the underlying path during tunnel startup.
+// `ipconfig set <if> DHCP` publishes a dynamic State:/ service, but no Setup:/Network/Service
+// entry. Packet-tunnel providers can lose that transient interface when NetworkExtension takes over
+// routing. A service in the current SCNetworkSet gives configd the durable interface metadata it
+// needs to preserve the underlying path during tunnel startup.
 #include "managed_network_service.h"
 
 #include <SystemConfiguration/SystemConfiguration.h>
@@ -31,17 +30,15 @@ using tetherkitnext::capi::IsValidFethName;
 using tetherkitnext::capi::MakeCFString;
 using tetherkitnext::capi::ScopedCFRef;
 
-// SystemConfiguration exports this SPI on every supported macOS version. The
-// public API can enumerate only IOKit-backed interfaces, while feth is a pure
-// ifnet. The SPI constructs the same Ethernet SCNetworkInterface object from a
-// BSD name; all subsequent service/configuration calls are public API.
-// Source: apple-oss-distributions/configd, SCNetworkConfigurationPrivate.h.
+// SystemConfiguration exports this SPI on every supported macOS version. The public API can
+// enumerate only IOKit-backed interfaces, while feth is a pure ifnet. The SPI constructs the same
+// Ethernet SCNetworkInterface object from a BSD name; all subsequent service/configuration calls
+// are public API. Source: apple-oss-distributions/configd, SCNetworkConfigurationPrivate.h.
 //
-// Resolved at runtime with dlsym rather than linked directly: a hard reference
-// to an SPI means that if a future macOS drops the symbol, dyld refuses to load
-// libtetherkitnext at all and the whole app/helper dies at launch. Looked up
-// lazily, a missing symbol only disables the managed service and DHCP falls
-// back to the transient `ipconfig set` path.
+// Resolved at runtime with dlsym rather than linked directly: a hard reference to an SPI means that
+// if a future macOS drops the symbol, dyld refuses to load libtetherkitnext at all and the whole
+// app/helper dies at launch. Looked up lazily, a missing symbol only disables the managed service
+// and DHCP falls back to the transient `ipconfig set` path.
 using CreateWithBsdNameFunction = SCNetworkInterfaceRef (*)(CFAllocatorRef allocator,
                                                             CFStringRef bsd_name,
                                                             std::uint32_t flags);
@@ -55,10 +52,9 @@ using CreateWithBsdNameFunction = SCNetworkInterfaceRef (*)(CFAllocatorRef alloc
 }
 
 constexpr std::uint32_t kIncludeAllVirtualInterfaces = 0xFFFF'FFFFU;
-// Services are named "TetherKitNext (fethN)". Matching on the shorter
-// "TetherKit" prefix also catches the "TetherKit (fethN)" services left behind
-// by builds from before the rename, so orphan cleanup removes those too. A
-// service only counts as ours if it is also bound to a feth interface.
+// Services are named "TetherKitNext (fethN)". Matching on the shorter "TetherKit" prefix also
+// catches the "TetherKit (fethN)" services left behind by builds from before the rename, so orphan
+// cleanup removes those too. A service only counts as ours if it is also bound to a feth interface.
 constexpr std::string_view kManagedServicePrefix = "TetherKit";
 
 [[nodiscard]] std::unexpected<Error> SystemConfigurationFailure(
@@ -129,11 +125,10 @@ constexpr std::string_view kManagedServicePrefix = "TetherKit";
 
 /// Holds the SCPreferences write lock for a scope.
 ///
-/// Apple requires writers of the network preferences to take this lock so a
-/// concurrent writer (System Settings, networksetup, configd itself) cannot
-/// interleave with our read-modify-commit. `wait = true` blocks until the
-/// other writer finishes instead of failing. Unlock is implicit on commit
-/// failure paths via the destructor.
+/// Apple requires writers of the network preferences to take this lock so a concurrent writer
+/// (System Settings, networksetup, configd itself) cannot interleave with our read-modify-commit.
+/// `wait = true` blocks until the other writer finishes instead of failing. Unlock is implicit on
+/// commit failure paths via the destructor.
 class PreferencesLock {
  public:
   explicit PreferencesLock(SCPreferencesRef preferences) noexcept
@@ -249,16 +244,14 @@ Result<std::string> ConfigureManagedDhcpService(std::string_view interface_name,
     return SystemConfigurationFailure("SCNetworkSetAddService");
   }
 
-  // SCNetworkSetAddService appends the service to the *end* of the set's
-  // service order, so without this step Ethernet/Wi-Fi always outrank the
-  // phone. The order is what IPMonitor uses to pick the primary service, and
-  // the primary service owns both the global default route *and* the DNS
-  // resolver configuration. Putting ours first is therefore the only way to
-  // send all traffic (including name lookups) through the phone when another
-  // network — e.g. a LAN without internet access — is also connected.
-  // It is the same setting as System Settings › Network › Set Service Order.
-  // Services are recreated on every apply, so turning the option off simply
-  // leaves the new service at the end again.
+  // SCNetworkSetAddService appends the service to the *end* of the set's service order, so without
+  // this step Ethernet/Wi-Fi always outrank the phone. The order is what IPMonitor uses to pick the
+  // primary service, and the primary service owns both the global default route *and* the DNS
+  // resolver configuration. Putting ours first is therefore the only way to send all traffic
+  // (including name lookups) through the phone when another network; e.g. a LAN without internet
+  // access: is also connected. It is the same setting as System Settings › Network › Set Service
+  // Order. Services are recreated on every apply, so turning the option off simply leaves the new
+  // service at the end again.
   if (make_primary) {
     const CFStringRef our_id = ::SCNetworkServiceGetServiceID(service.Get());
     const CFArrayRef current_order = ::SCNetworkSetGetServiceOrder(network_set.Get());
@@ -282,6 +275,67 @@ Result<std::string> ConfigureManagedDhcpService(std::string_view interface_name,
   const std::string service_id = CopyToStdString(::SCNetworkServiceGetServiceID(service.Get()));
   TETHERKITNEXT_RETURN_IF_ERROR(CommitAndApply(preferences.Get()));
   return service_id;
+}
+
+Status DemoteManagedNetworkService(std::string_view interface_name) {
+  const ScopedCFRef<SCPreferencesRef> preferences = CreatePreferences();
+  if (!preferences) {
+    return SystemConfigurationFailure("SCPreferencesCreate");
+  }
+  const PreferencesLock lock{preferences.Get()};
+  if (!lock.Locked()) {
+    return SystemConfigurationFailure("SCPreferencesLock");
+  }
+
+  const ScopedCFRef<SCNetworkSetRef> network_set{::SCNetworkSetCopyCurrent(preferences.Get())};
+  if (!network_set) {
+    return SystemConfigurationFailure("SCNetworkSetCopyCurrent");
+  }
+  const CFArrayRef current_order = ::SCNetworkSetGetServiceOrder(network_set.Get());
+  if (current_order == nullptr) {
+    return tetherkitnext::Ok();
+  }
+
+  // IDs of our service(s) for this interface.
+  const ScopedCFRef<CFArrayRef> services{::SCNetworkServiceCopyAll(preferences.Get())};
+  if (!services) {
+    return SystemConfigurationFailure("SCNetworkServiceCopyAll");
+  }
+  const ScopedCFRef<CFMutableArrayRef> ours{
+      ::CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks)};
+  for (CFIndex index = 0; index < ::CFArrayGetCount(services.Get()); ++index) {
+    const auto service =
+        static_cast<SCNetworkServiceRef>(::CFArrayGetValueAtIndex(services.Get(), index));
+    if (IsManagedService(service, interface_name)) {
+      ::CFArrayAppendValue(ours.Get(), ::SCNetworkServiceGetServiceID(service));
+    }
+  }
+  const CFRange all_ours = ::CFRangeMake(0, ::CFArrayGetCount(ours.Get()));
+  if (all_ours.length == 0) {
+    return tetherkitnext::Ok();
+  }
+
+  // Everyone else keeps their relative order; ours go last.
+  const ScopedCFRef<CFMutableArrayRef> new_order{
+      ::CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks)};
+  const CFIndex count = ::CFArrayGetCount(current_order);
+  for (CFIndex i = 0; i < count; ++i) {
+    const void* const id = ::CFArrayGetValueAtIndex(current_order, i);
+    if (::CFArrayContainsValue(ours.Get(), all_ours, id) == 0) {
+      ::CFArrayAppendValue(new_order.Get(), id);
+    }
+  }
+  if (::CFArrayGetCount(new_order.Get()) == count) {
+    return tetherkitnext::Ok();  // ours were not in the order at all
+  }
+  ::CFArrayAppendArray(new_order.Get(), ours.Get(), all_ours);
+  if (::CFEqual(new_order.Get(), current_order) != 0) {
+    return tetherkitnext::Ok();  // already last
+  }
+  if (::SCNetworkSetSetServiceOrder(network_set.Get(), new_order.Get()) == 0) {
+    return SystemConfigurationFailure("SCNetworkSetSetServiceOrder");
+  }
+  return CommitAndApply(preferences.Get());
 }
 
 Status RemoveManagedNetworkService(std::string_view interface_name) {

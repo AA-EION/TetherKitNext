@@ -2,7 +2,7 @@
 #
 # Build a universal (arm64 + x86_64) libusb dylib from a pinned, hash-verified
 # release tarball, so TetherKitNext.app ships its own copy instead of depending on
-# Homebrew (which no longer supports Intel Macs, upstream issue #2).
+# Homebrew (which does not support Intel Macs).
 #
 #   ./scripts/build-libusb.sh [PREFIX]        # default PREFIX: build/libusb-universal
 #
@@ -46,7 +46,9 @@ mkdir -p "${WORK}" "${PREFIX}/lib" "${PREFIX}/include"
 
 log "Downloading libusb ${LIBUSB_VERSION}"
 tarball="${WORK}/libusb.tar.bz2"
-curl -fsSL --retry 4 -o "${tarball}" "${LIBUSB_URL}"
+# --retry alone skips non-standard statuses (GitHub's download CDN has
+# answered 618); retrying everything is safe because the hash is checked below.
+curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "${tarball}" "${LIBUSB_URL}"
 actual="$(shasum -a 256 "${tarball}" | awk '{print $1}')"
 [[ "${actual}" == "${LIBUSB_SHA256}" ]] \
   || die "sha256 mismatch for libusb tarball: got ${actual}, expected ${LIBUSB_SHA256}"

@@ -1,7 +1,8 @@
-# tk_usb -- USB transport layer
+# tk_usb: USB transport layer
 #
-# Wraps libusb: device discovery and identification, interface claiming, control channel, interrupt notifications, async bulk transfer pool.
-# It depends on tk_rndis only to get protocol constants (interface signatures, control request codes, notification format), not the state machine.
+# Wraps libusb: device discovery and identification, interface claiming, control channel, interrupt
+# notifications, async bulk transfer pool. It depends on tk_rndis only to get protocol constants
+# (interface signatures, control request codes, notification format), not the state machine.
 
 add_library(
   tk_usb STATIC

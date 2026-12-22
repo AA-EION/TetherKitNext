@@ -1,14 +1,15 @@
-# FindLibUSB.cmake -- locate libusb-1.0
+# FindLibUSB.cmake: locate libusb-1.0
 #
-# Prefer pkg-config (the libusb installed by Homebrew ships a .pc file, which correctly reports
-# the unconventional header directory `include/libusb-1.0`); on failure, fall back to a manual search of common prefixes.
+# Prefer pkg-config (the libusb installed by Homebrew ships a .pc file, which correctly reports the
+# unconventional header directory `include/libusb-1.0`); on failure, fall back to a manual search of
+# common prefixes.
 #
 # Outputs:
-#   LibUSB_FOUND        -- whether it was found
-#   LibUSB_VERSION      -- version string
-#   LibUSB_INCLUDE_DIR  -- directory containing libusb.h
-#   LibUSB_LIBRARY      -- path to the library file
-#   LibUSB::LibUSB      -- IMPORTED target that can be linked directly
+#   LibUSB_FOUND: whether it was found
+#   LibUSB_VERSION: version string
+#   LibUSB_INCLUDE_DIR: directory containing libusb.h
+#   LibUSB_LIBRARY: path to the library file
+#   LibUSB::LibUSB: IMPORTED target that can be linked directly
 
 # LibUSB_ROOT (see scripts/build-libusb.sh) pins a specific build — the
 # universal, @rpath-named libusb that release builds embed in TetherKitNext.app.
@@ -56,7 +57,8 @@ find_library(
   PATHS /opt/homebrew/opt/libusb/lib /usr/local/opt/libusb/lib /opt/local/lib /usr/local/lib
         /usr/lib)
 
-# Version: pkg-config is the most reliable; otherwise infer a lower bound from LIBUSB_API_VERSION in the header.
+# Version: pkg-config is the most reliable; otherwise infer a lower bound from LIBUSB_API_VERSION in
+# the header.
 if(PC_LIBUSB_VERSION)
   set(LibUSB_VERSION "${PC_LIBUSB_VERSION}")
 elseif(LibUSB_INCLUDE_DIR AND EXISTS "${LibUSB_INCLUDE_DIR}/libusb.h")
@@ -82,7 +84,8 @@ if(LibUSB_FOUND AND NOT TARGET LibUSB::LibUSB)
     LibUSB::LibUSB
     PROPERTIES IMPORTED_LOCATION "${LibUSB_LIBRARY}"
                INTERFACE_INCLUDE_DIRECTORIES "${LibUSB_INCLUDE_DIR}")
-  # libusb's darwin backend needs IOKit and CoreFoundation, plus Security (IOUSBHost permission checks).
+  # libusb's darwin backend needs IOKit and CoreFoundation, plus Security (IOUSBHost permission
+  # checks).
   find_library(IOKIT_FRAMEWORK IOKit REQUIRED)
   find_library(COREFOUNDATION_FRAMEWORK CoreFoundation REQUIRED)
   find_library(SECURITY_FRAMEWORK Security REQUIRED)

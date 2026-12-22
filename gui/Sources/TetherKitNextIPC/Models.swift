@@ -1,27 +1,26 @@
 import Foundation
 
-// Data models transferred between the App and the helper.
+// Data models transferred between the app and the helper.
 //
-// * Why everything goes through Codable + Data rather than NSSecureCoding classes *
-//   XPC accepts only plist types or classes implementing NSSecureCoding, and the latter requires both ends to register the allowed
-//   class set; getting one wrong is a runtime "disallowed class" exception, with an error message that is hard to pin down.
-//   Directly encoding Codable structs into JSON Data and passing them over lets both ends share the same type definitions,
-//   with validation left to JSONDecoder -- simple, and adding fields is naturally backward compatible.
+// Everything goes through Codable + Data rather than NSSecureCoding classes. XPC accepts only plist types or
+// NSSecureCoding classes, and the latter needs both ends to register the allowed class set; a mistake is a
+// runtime "disallowed class" exception that is hard to pin down. Encoding Codable structs as JSON Data lets
+// both ends share the type definitions, leaves validation to JSONDecoder, and makes added fields backward compatible.
 
 // MARK: - Sessions
 
-/// The startup configuration of an RNDIS session. The fields correspond one-to-one with the C ABI's tk_session_config_t.
+/// The startup configuration of an RNDIS session. The fields correspond one-to-one to the C ABI's tk_session_config_t.
 public struct SessionConfiguration: Codable, Hashable, Sendable {
     /// Device filter. All 0 means use the first RNDIS device found.
     public var vendorID: UInt16
     public var productID: UInt16
-    /// The bus number and device address must be given together, used to tell apart two devices of the same model.
+    /// The bus number and device address must be given together; they tell apart two devices of the same model.
     public var busNumber: UInt8
     public var deviceAddress: UInt8
 
     /// The desired MTU. Lowered by negotiation when the device cannot fit it.
     public var mtu: UInt32
-    /// Whether to set the system-side NIC's MAC to the address the device reported.
+    /// Whether to set the system-side interface's MAC to the address the device reported.
     public var adoptDeviceMAC: Bool
 
     public init(vendorID: UInt16 = 0,
@@ -48,7 +47,7 @@ public enum RunState: Int32, Codable, Sendable {
     case stopped = 4
     case failed = 5
 
-    /// Whether it is in a "busy" transitional state -- the UI uses it to disable buttons and show progress.
+    /// Whether it is in a "busy" transitional state; the UI uses it to disable buttons and show progress.
     public var isTransitional: Bool { self == .starting || self == .stopping }
 }
 
@@ -70,9 +69,9 @@ public struct SessionStatus: Codable, Hashable, Sendable {
     /// Whether data movement is paused (during link down or a device soft reset).
     public var paused: Bool
 
-    /// System-side NIC name -- the user configures IP on this one.
+    /// System-side interface name; the user configures IP on this one.
     public var systemInterface: String
-    /// Driver-side NIC name, for troubleshooting display only.
+    /// Driver-side interface name, shown for troubleshooting only.
     public var driverInterface: String
 
     /// In the form "aa:bb:cc:dd:ee:ff"; empty when not negotiated.
@@ -92,12 +91,18 @@ public struct SessionStatus: Codable, Hashable, Sendable {
     public var linkKernelDrops: UInt64
     public var txBackpressure: UInt64
 
-    /// Monotonic nanosecond count at the sampling moment. **It must be used as the denominator when computing rates**, and the period of the UI timer
-    /// must not be used -- the real interval between two pulls gets stretched by scheduling, and rates computed that way come out too high.
+    /// Monotonic nanosecond count at the sampling moment. Use it as the denominator when computing rates, not the
+    /// UI timer period: scheduling stretches the real interval between pulls, which would make rates too high.
     public var monotonicNanos: Int64
 
     /// The cause when runState == .failed.
     public var fatalMessage: String
+
+    /// The device's own IPv4 address, learned passively from frames only it can have sent; nil until seen.
+    ///
+    /// Optional so JSON from an older daemon (without the key) still decodes: synthesized Codable uses
+    /// decodeIfPresent for optionals.
+    public var peerAddress: String?
 
     /// The empty state when not connected.
     public static let idle = SessionStatus(
@@ -114,7 +119,7 @@ public struct SessionStatus: Codable, Hashable, Sendable {
                 deviceDescription: String, rxFrames: UInt64, rxBytes: UInt64, rxDropped: UInt64,
                 txFrames: UInt64, txBytes: UInt64, txDropped: UInt64, rxQueueDepth: UInt64,
                 linkKernelDrops: UInt64, txBackpressure: UInt64, monotonicNanos: Int64,
-                fatalMessage: String) {
+                fatalMessage: String, peerAddress: String? = nil) {
         self.runState = runState
         self.rndisState = rndisState
         self.linkUp = linkUp
@@ -137,6 +142,7 @@ public struct SessionStatus: Codable, Hashable, Sendable {
         self.txBackpressure = txBackpressure
         self.monotonicNanos = monotonicNanos
         self.fatalMessage = fatalMessage
+        self.peerAddress = peerAddress
     }
 }
 
@@ -148,10 +154,10 @@ public struct DeviceDescriptor: Codable, Hashable, Identifiable, Sendable {
     public var productID: UInt16
     public var busNumber: UInt8
     public var deviceAddress: UInt8
-    /// Vendor name / product name / serial number are best effort: reading them requires opening the device, and when the device is occupied
-    /// they cannot be obtained -- but the helper backfills the value last read successfully, so the name stays
-    /// stable before and after connecting. Only when even the backfill value is missing (never read since the helper started) is it an empty string, and the UI then
-    /// falls back to showing `description`.
+    /// Vendor name / product name / serial number are best effort: reading them requires opening the device, which
+    /// fails while the device is occupied. The helper backfills the last value read successfully so the name stays
+    /// stable before and after connecting. Only when no backfill exists (never read since the helper started) is it
+    /// an empty string, and the UI then falls back to `description`.
     public var manufacturer: String
     public var product: String
     public var serial: String
@@ -159,7 +165,7 @@ public struct DeviceDescriptor: Codable, Hashable, Identifiable, Sendable {
     public var summary: String
     public var usedAndroidQuirk: Bool
 
-    /// Bus + address uniquely identify one connected device; two of the same model can also be told apart.
+    /// Bus + address uniquely identify one connected device, so two of the same model can be told apart.
     public var id: String { "\(busNumber).\(deviceAddress)" }
 
     /// The primary title displayed in the UI.
@@ -211,11 +217,11 @@ public struct NetworkConfiguration: Codable, Hashable, Sendable {
     public var netmask: String
     public var router: String
     public var dnsServers: [String]
-    /// Whether to point the **global** default route at this NIC as well.
+    /// Whether to point the global default route at this interface as well.
     ///
-    /// When off there is only one scoped default route bound to this interface. It only needs to be turned on when a higher-priority
-    /// connected service (Wi-Fi, VPN) exists at the same time -- while the typical USB tethering scenario is precisely
-    /// that no other network is available, in which case this NIC is naturally the primary service.
+    /// When off there is only one scoped default route bound to this interface. It is only needed when a
+    /// higher-priority connected service (Wi-Fi, VPN) exists at the same time; in the typical USB tethering
+    /// scenario no other network is available, so this interface is naturally the primary service.
     public var setDefaultRoute: Bool
 
     public static let dhcp = NetworkConfiguration(mode: .dhcp)
@@ -235,10 +241,10 @@ public struct NetworkConfiguration: Codable, Hashable, Sendable {
     }
 }
 
-/// The state the NIC **actually has in effect** at present.
+/// The state the interface actually has in effect.
 ///
-/// Deliberately does not restate "what we applied" but reads back the system: in static mode whether DNS takes effect depends on
-/// whether IPMonitor accepts this service, and only a readback gives the user accurate feedback.
+/// It reads back the system instead of restating what we applied: in static mode whether DNS takes effect
+/// depends on whether IPMonitor accepts the service, and only a readback gives accurate feedback.
 public struct NetworkState: Codable, Hashable, Sendable {
     public var hasAddress: Bool
     public var address: String
@@ -250,7 +256,7 @@ public struct NetworkState: Codable, Hashable, Sendable {
     /// The service state reported by IPConfiguration (such as "BOUND").
     public var serviceState: String
     public var hasDefaultRoute: Bool
-    /// Whether the global default route currently points at this NIC.
+    /// Whether the global default route currently points at this interface.
     public var isPrimaryDefaultRoute: Bool
 
     public static let empty = NetworkState(
@@ -313,15 +319,16 @@ public struct LogEntry: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// The reply to one helper "take away pending content".
+/// The reply to one `drainFeed` call: pending logs and notices.
 ///
-/// Events and logs are merged into one call to press the number of XPC round trips down to one per refresh period --
-/// the UI refreshes once every 500 ms, and fetching them separately would double the inter-process round trips.
+/// Events and logs share one call to keep XPC round trips at one per refresh period; the UI refreshes every
+/// 500 ms, and separate fetches would double the inter-process round trips.
 public struct HelperFeed: Codable, Sendable {
     public var logs: [LogEntry]
-    /// The number of dropped log entries (the oldest are dropped when the buffer fills). The UI uses it to show "the log has gaps".
+    /// The number of dropped log entries (the oldest are dropped when the buffer fills); the UI uses it to show "the
+    /// log has gaps".
     public var droppedLogs: UInt64
-    /// Key events that have occurred but not yet been consumed by the UI, given in text form.
+    /// Key events that have occurred but not yet been consumed by the UI, in text form.
     public var notices: [String]
 
     public static let empty = HelperFeed(logs: [], droppedLogs: 0, notices: [])

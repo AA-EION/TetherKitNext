@@ -7,16 +7,16 @@
 #
 # Environment:
 #   TETHERKITNEXT_SIGN_IDENTITY   Developer ID Application identity. Signs the DMG.
-#                             The app must already be signed with it
-#                             (gui/Scripts/build-gui.sh does that).
+#                             The app must already be signed with it (gui/Scripts/build-gui.sh does
+#                             that).
 #   Notarization — either an App Store Connect API key (recommended for CI):
 #     NOTARY_KEY_PATH         path to AuthKey_XXXX.p8
 #     NOTARY_KEY_ID           key ID
 #     NOTARY_ISSUER_ID        issuer UUID
 #   …or an Apple ID with an app-specific password:
 #     NOTARY_APPLE_ID, NOTARY_PASSWORD, NOTARY_TEAM_ID
-#   With neither set, notarization is skipped (the DMG still works, but
-#   Gatekeeper will block the app on other Macs).
+#   With neither set, notarization is skipped (the DMG still works, but Gatekeeper will block the
+#   app on other Macs).
 #
 # Order matters: the app is notarized and stapled *before* it goes into the
 # DMG, so the ticket travels with the app after the user copies it out and
@@ -73,17 +73,17 @@ else
   log "Notarization credentials not set; skipping notarization"
 fi
 
-# ★ Install window layout ★
+# Install window layout
 #
 # Finder itself lays the window out (background, icon positions, window size,
 # no toolbar) through AppleScript on a temporary read-write image, the way
 # create-dmg and most hand-made DMGs do it. The .DS_Store is then written by
 # the same Finder that will read it.
 #
-# We used dmgbuild, which writes .DS_Store directly, before: its background
-# picture does not show on macOS 15 or 26 (CI screenshots: layout applied,
-# background blank), while the Finder-written one does. The dmg-look CI job
-# screenshots every build so a regression is visible.
+# dmgbuild is not used: it writes .DS_Store directly, and its background
+# picture does not show on macOS 15 or 26, while the Finder-written one does
+# (AGENTS.md pitfall 26). The dmg-look CI job ("DMG window") screenshots every
+# build so a regression is visible.
 #
 # Needs a logged-in GUI session (Finder); GitHub's macOS runners have one.
 # The first local run asks once to let Terminal control Finder. Without
@@ -120,11 +120,11 @@ mnt="$(hdiutil attach -readwrite -noverify -noautoopen "${rw}" \
 [[ "${mnt}" == "/Volumes/${VOLNAME}" ]] || die "unexpected mount point: ${mnt}"
 
 # Custom volume icon. Copied onto the mounted volume rather than staged:
-# `hdiutil create -srcfolder` leaves .VolumeIcon.icns out of the image (the
-# built image had no icon file at all). The file alone is not enough; the volume root also needs the
-# "has custom icon" Finder flag (kHasCustomIcon, 0x0400 in the Finder flags at
-# byte 8 of FinderInfo). Written directly because SetFile is no longer on the
-# PATH of current Xcode installs.
+# `hdiutil create -srcfolder` leaves .VolumeIcon.icns out of the image. The
+# file alone is not enough; the volume root also needs the "has custom icon"
+# Finder flag (kHasCustomIcon, 0x0400 in the Finder flags at byte 8 of
+# FinderInfo). Written directly because SetFile is not on the PATH of current
+# Xcode installs.
 set_volume_icon() {
   cp "${APP}/Contents/Resources/AppIcon.icns" "${mnt}/.VolumeIcon.icns"
   xattr -wx com.apple.FinderInfo \
@@ -176,7 +176,7 @@ hdiutil detach -quiet "${mnt}" || { sleep 3; hdiutil detach -quiet -force "${mnt
 mnt=""
 hdiutil convert -quiet "${rw}" -format UDZO -imagekey zlib-level=9 -o "${DMG}"
 
-# Check the finished image, since the icon has gone missing here before.
+# Check the finished image: the volume icon is easy to lose in the conversion.
 check="$(hdiutil attach -readonly -nobrowse -noverify -noautoopen -mountrandom "${work}" "${DMG}" \
   | awk -F'\t' '/Apple_HFS/ {print $NF}' | sed 's/[[:space:]]*$//')"
 if [[ -n "${check}" && -f "${check}/.VolumeIcon.icns" ]]; then

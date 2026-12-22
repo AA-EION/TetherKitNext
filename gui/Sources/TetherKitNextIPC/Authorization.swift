@@ -1,38 +1,28 @@
 import Foundation
 import Security
 
-/// Obtaining the authorization credential (App side) and verifying it (helper side).
+/// Obtaining the authorization credential (app side) and verifying it (helper side).
 ///
-/// * The two sides are deliberately placed in the same file *
-///   The difference between them is only one flag (`.interactionAllowed`), and getting that one bit wrong is a
-///   security hole. Written together, when one side is changed the other is right in front of you.
+/// Both sides live in one file because they differ in a single flag (`.interactionAllowed`), and getting that
+/// bit wrong is a security hole. Keeping them together puts the other side in view whenever one is changed.
 ///
-/// * One sentence that must be remembered: authorization != root *
-///   A successful `AuthorizationCopyRights` **changes nothing about the process** -- neither uid nor euid
-///   is touched. What it produces is only a credential saying "the user confirmed with password/fingerprint at some moment".
-///   The privilege itself must have another source (here, the helper launched by launchd as root).
-///
-///   So the order cannot be reversed: it is not "first pop up the fingerprint to get root, then create the NIC", but "first have a resident
-///   root helper, and for each operation pop up the fingerprint to get a credential and hand it to it for verification".
+/// Authorization is not root. A successful `AuthorizationCopyRights` changes nothing about the process (neither
+/// uid nor euid); it only yields a credential saying the user confirmed at some moment. The privilege itself
+/// comes from elsewhere, here the helper that launchd runs as root. So the flow is not "authenticate to get root,
+/// then create the interface" but "a resident root helper exists, and each operation hands it a credential to verify".
 
 /// The holder of one authorization.
 ///
-/// * Its sole reason to exist: the external form is **not the credential itself, only a reference** *
+/// The external form is a reference, not the credential: the 32 bytes from `AuthorizationMakeExternalForm`
+/// contain no rights information, only a key to that authorization inside securityd. Once the app releases the
+/// AuthorizationRef (especially with `.destroyRights`), the authorization is gone and the helper's
+/// `AuthorizationCreateFromExternalForm` fails with `errAuthorizationDenied (-60005)`. The ref therefore has
+/// to live until the XPC round trip ends, and holding it in a class that ARC frees is more reliable than
+/// freeing it by hand at every call site.
 ///
-///   The 32 bytes produced by `AuthorizationMakeExternalForm` contain no rights information whatsoever; it is just
-///   a key pointing to that authorization inside securityd. As soon as the App side releases the AuthorizationRef
-///   (especially with `.destroyRights`), what is in securityd is gone --
-///   and the helper's subsequent `AuthorizationCreateFromExternalForm` will fail,
-///   reporting `errAuthorizationDenied (-60005)`.
-///
-///   So the AuthorizationRef must **live until after the XPC round trip ends**. Holding it in a class
-///   and letting ARC manage it is far more reliable than hand-writing "remember to free it at the end" at every call site.
-///
-/// * Why it is safe to mark @unchecked Sendable *
-///   HelperInstaller has to hand the token to a background queue (AEWP blocks on the authorization dialog and cannot occupy the main
-///   thread). There is no mutable state here -- both stored properties are let; the AuthorizationRef itself
-///   is thread-safe per the Authorization Services documentation (the real state is in the securityd
-///   process, and cross-process calls are naturally serialized); and deinit is guaranteed by ARC to run only once.
+/// `@unchecked Sendable` is safe: the token crosses actors (AppModel awaits XPC calls that complete on XPC
+/// queues), both stored properties are `let`, an AuthorizationRef is thread-safe per the Authorization
+/// Services documentation (the state lives in securityd), and ARC runs deinit exactly once.
 public final class AuthorizationToken: @unchecked Sendable {
     /// The 32-byte external form that can be passed across processes to the helper.
     public let externalForm: Data
@@ -44,19 +34,10 @@ public final class AuthorizationToken: @unchecked Sendable {
         self.externalForm = externalForm
     }
 
-    /// Briefly lends the underlying AuthorizationRef to an API that needs the thing itself (currently only
-    /// `AuthorizationExecuteWithPrivileges` -- it wants the ref, not the external form).
-    ///
-    /// Made a scoped borrow rather than exposing a property directly: the ref's lifetime belongs to this class, and if anyone stores it
-    /// outside the closure, it becomes a dangling reference once the token is released -- an error the compiler cannot catch.
-    public func withReference<T>(_ body: (AuthorizationRef) throws -> T) rethrows -> T {
-        try body(authorization)
-    }
-
     deinit {
-        // With .destroyRights: the credential belongs to the App, is destroyed after use, and no long-lived pass
-        // is left in the process. (On the helper side, verification **must not** carry this flag,
-        // otherwise it would invalidate this side's authorization too -- see AuthorizationVerifier.)
+        // With .destroyRights: the credential belongs to the app, is destroyed after use, and leaves no long-lived
+        // pass in the process. The helper's verification must not carry this flag, or it would invalidate this side's
+        // authorization too (see AuthorizationVerifier).
         AuthorizationFree(authorization, [.destroyRights])
     }
 }
@@ -80,29 +61,21 @@ public enum AuthorizationBroker {
         }
     }
 
-    /// Pops up the system authorization dialog, and on success returns a token holding this authorization.
+    /// Shows the system authorization dialog and, on success, returns a token holding the authorization.
     ///
-    /// * The token should be **cached and reused**, rather than fetched anew for every operation *
+    /// Cache and reuse the token rather than fetching one per operation. The `system.privilege.admin` rule has
+    /// `shared = false` and `timeout = 300`: a credential is not shared across AuthorizationRefs, so every new ref
+    /// asks the user to authenticate again, while on the same ref it stays valid for 5 minutes. Reusing one
+    /// token needs a single authentication per 5 minutes, as in Apple's EvenBetterAuthorizationSample. After
+    /// expiry the helper's verification fails and the caller can drop the cache and fetch again.
     ///
-    ///   The measured parameters of the `system.privilege.admin` rule are `shared = false` and
-    ///   `timeout = 300`:
-    ///     * `shared = false` -- the credential is **not shared across AuthorizationRefs**. Every time
-    ///       `AuthorizationCreate` creates a new ref, the user must authenticate again.
-    ///     * `timeout = 300` -- but on the **same ref**, the credential is valid for 5 minutes.
+    /// The caller must keep the token alive until the XPC round trip ends: once it is released, the authorization
+    /// in securityd is gone and the helper reports `errAuthorizationDenied (-60005)` when restoring the external form.
     ///
-    ///   So "connect, configure network, disconnect" each popping up a dialog is purely because we create a new ref every time.
-    ///   Reusing the same token needs only one authentication within 5 minutes. This is also what Apple itself does in
-    ///   EvenBetterAuthorizationSample.
+    /// - Parameter prompt: A sentence shown in the system dialog saying what the authorization is for. Without
+    ///   it the dialog only says "wants to make changes".
     ///
-    ///   After expiry the helper-side verification will fail, and the caller can discard the cache and fetch again accordingly.
-    ///
-    /// WARNING: **The caller must keep the token alive until after the XPC round trip ends.** Once the token is released, the authorization
-    /// in securityd is gone, and when the helper restores the external form it reports `errAuthorizationDenied (-60005)`.
-    ///
-    /// - Parameter prompt: A sentence shown in the system authorization dialog, telling the user what this authorization is
-    ///   for. If not passed, the dialog has only the bland "wants to make changes".
-    ///
-    /// Must be called on the main thread -- it presents UI.
+    /// Must be called on the main thread because it presents UI.
     public static func requestAuthorization(
         right: String = HelperConstants.privilegedRightName,
         prompt: String? = nil
@@ -112,7 +85,7 @@ public enum AuthorizationBroker {
         guard createStatus == errAuthorizationSuccess, let authorization else {
             throw Failure.internalFailure(createStatus)
         }
-        // On the failure path release immediately; on the success path ownership is handed to AuthorizationToken.
+        // On the failure path release immediately; on success, ownership moves to AuthorizationToken.
         var handedOff = false
         defer {
             if !handedOff {
@@ -138,11 +111,11 @@ public enum AuthorizationBroker {
                                   externalForm: withUnsafeBytes(of: &external) { Data($0) })
     }
 
-    /// Requests rights, popping up a dialog if necessary.
+    /// Requests rights, showing a dialog if necessary.
     ///
-    /// Factored out separately because constructing the environment items needs several layers of nested `withUnsafe*` -- those buffers must live
-    /// until after `AuthorizationCopyRights` returns, and if written in the main flow, a later person could easily
-    /// "tidy it up in passing" into a dangling pointer.
+    /// Separate because building the environment items needs several nested `withUnsafe*` calls whose buffers
+    /// must live until `AuthorizationCopyRights` returns; inlined in the main flow, a later "tidy-up" could
+    /// turn them into dangling pointers.
     private static func copyRights(_ authorization: AuthorizationRef,
                                    right: String,
                                    prompt: String?) -> OSStatus {
@@ -156,9 +129,10 @@ public enum AuthorizationBroker {
             return withUnsafeMutablePointer(to: &rightItem) { rightPointer in
                 var rights = AuthorizationRights(count: 1, items: rightPointer)
 
-                // The App side **does** carry .interactionAllowed -- popping up the dialog is exactly what we want.
-                // .preAuthorize makes the right be granted on the spot rather than at actual use,
-                // so that the credential enters this ref's cache and can be reused by subsequent operations.
+                // The app side carries .interactionAllowed because showing the dialog is the point. .preAuthorize
+                // grants
+                // the right on the spot rather than at actual use, so the credential enters this ref's cache and later
+                // operations can reuse it.
                 let flags: AuthorizationFlags = [.extendRights, .interactionAllowed, .preAuthorize]
 
                 guard prompt != nil else {
@@ -184,7 +158,7 @@ public enum AuthorizationBroker {
     }
 }
 
-/// helper side: verifies the credential handed over by the caller.
+/// Helper side: verifies the credential handed over by the caller.
 public enum AuthorizationVerifier {
     public enum Failure: LocalizedError {
         case malformedCredential
@@ -205,18 +179,14 @@ public enum AuthorizationVerifier {
 
     /// Verifies that the credential really contains the specified right. Throws if it does not.
     ///
-    /// * Three details that must be followed *
-    ///
-    ///   1. **Must never carry `.interactionAllowed`.** The daemon has no UI session; if it were really allowed to
-    ///      pop up a dialog, any process able to connect to the Mach service could trigger system authorization dialogs at will to harass
-    ///      the user. This step only checks "does this credential already contain this right", and acquires no new rights.
-    ///
-    ///   2. **`AuthorizationFree` must not carry `.destroyRights`.** The credential belongs to the App,
-    ///      and the helper only borrows it for checking; carrying it would invalidate the App's authorization too.
-    ///
-    ///   3. Verification must be done for **every privileged call**. The helper's root comes from launchd,
-    ///      and has nothing to do with whether the user pressed the fingerprint -- it is root from the moment it starts, and any process able to connect to the Mach
-    ///      service can send requests. So "who is calling" can only be answered by the helper itself.
+    /// 1. Never carry `.interactionAllowed`. The daemon has no UI session, and if it could show a dialog, any
+    ///    process able to connect to the Mach service could trigger authorization dialogs at will. This step only
+    ///    checks that the credential already contains the right and acquires nothing.
+    /// 2. `AuthorizationFree` must not carry `.destroyRights`. The credential belongs to the app and the helper
+    ///    only borrows it; the flag would invalidate the app's authorization too.
+    /// 3. Verify on every privileged call. The helper's root comes from launchd and has nothing to do with the
+    ///    user's fingerprint, and any process able to connect to the Mach service can send requests, so only
+    ///    the helper itself can answer "who is calling".
     public static func verify(externalForm data: Data,
                               right: String = HelperConstants.privilegedRightName) throws {
         guard data.count == MemoryLayout<AuthorizationExternalForm>.size else {
@@ -233,7 +203,7 @@ public enum AuthorizationVerifier {
         guard restoreStatus == errAuthorizationSuccess, let authorization else {
             throw Failure.restoreFailed(restoreStatus)
         }
-        // Note: **without** .destroyRights; see item 2 above.
+        // Without .destroyRights; see item 2 above.
         defer { AuthorizationFree(authorization, []) }
 
         var name = Array(right.utf8CString)
@@ -242,7 +212,7 @@ public enum AuthorizationVerifier {
                                          value: nil, flags: 0)
             return withUnsafeMutablePointer(to: &item) { itemPointer in
                 var rights = AuthorizationRights(count: 1, items: itemPointer)
-                // Only .extendRights, **without** .interactionAllowed; see item 1 above.
+                // Only .extendRights, without .interactionAllowed; see item 1 above.
                 return AuthorizationCopyRights(authorization, &rights, nil, [.extendRights], nil)
             }
         }

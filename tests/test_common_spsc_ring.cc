@@ -16,7 +16,8 @@ using tetherkitnext::SpscRing;
 
 namespace {
 
-/// Used to verify that "the element content is really transferred in full" rather than just the index.
+/// Used to verify that "the element content is really transferred in full" rather than just the
+/// index.
 struct Payload {
   std::uint64_t sequence;
   std::uint32_t checksum;
@@ -30,14 +31,14 @@ constexpr std::uint32_t Checksum(std::uint64_t sequence) {
 
 TEST_SUITE("common.spsc_ring") {
 
-TEST_CASE("容量向上取整到 2 的幂") {
+TEST_CASE("capacity is rounded up to a power of two") {
   CHECK(SpscRing<std::uint32_t>(1).Capacity() == 1);
   CHECK(SpscRing<std::uint32_t>(3).Capacity() == 4);
   CHECK(SpscRing<std::uint32_t>(4).Capacity() == 4);
   CHECK(SpscRing<std::uint32_t>(1000).Capacity() == 1024);
 }
 
-TEST_CASE("空队列出队失败") {
+TEST_CASE("popping an empty queue fails") {
   SpscRing<std::uint32_t> ring(4);
   std::uint32_t value = 0xFFFFFFFFU;
   CHECK_FALSE(ring.TryPop(value));
@@ -45,8 +46,9 @@ TEST_CASE("空队列出队失败") {
   CHECK(ring.SizeSnapshot() == 0);
 }
 
-TEST_CASE("满队列入队失败且容量被完整利用") {
-  // One of the design goals of the freely incrementing counters: no wasted slots. Capacity 4 should hold 4.
+TEST_CASE("pushing to a full queue fails and the whole capacity is used") {
+  // One of the design goals of the freely incrementing counters: no wasted slots. Capacity 4 should
+  // hold 4.
   SpscRing<std::uint32_t> ring(4);
   for (std::uint32_t i = 0; i < 4; ++i) {
     CHECK(ring.TryPush(i));
@@ -55,7 +57,7 @@ TEST_CASE("满队列入队失败且容量被完整利用") {
   CHECK_FALSE(ring.TryPush(99));
 }
 
-TEST_CASE("FIFO 顺序与内容完整性") {
+TEST_CASE("FIFO order and content integrity") {
   SpscRing<Payload> ring(8);
   for (std::uint64_t i = 0; i < 8; ++i) {
     CHECK(ring.TryPush(Payload{.sequence = i, .checksum = Checksum(i)}));
@@ -69,8 +71,9 @@ TEST_CASE("FIFO 顺序与内容完整性") {
   CHECK(ring.SizeSnapshot() == 0);
 }
 
-TEST_CASE("反复绕环不丢数据") {
-  // Capacity 4, push 1000 elements, taking one immediately after each push, forcing the indices to wrap around repeatedly.
+TEST_CASE("wrapping around repeatedly loses no data") {
+  // Capacity 4, push 1000 elements, taking one immediately after each push, forcing the indices to
+  // wrap around repeatedly.
   SpscRing<std::uint64_t> ring(4);
   for (std::uint64_t i = 0; i < 1000; ++i) {
     REQUIRE(ring.TryPush(i));
@@ -80,18 +83,18 @@ TEST_CASE("反复绕环不丢数据") {
   }
 }
 
-TEST_CASE("索引游标各字段落在不同缓存行") {
+TEST_CASE("each index cursor sits on its own cache line") {
   // This is a performance correctness assertion: if false sharing regresses, this test case fails.
   SpscRing<std::uint32_t> ring(8);
   const auto& cursor = ring.Cursor();
   const auto base = reinterpret_cast<std::uintptr_t>(&cursor);
-  // SpscCursor's four indices each have alignas(kCacheLineSize),
-  // so the whole object must occupy at least 4 cache lines (plus the one for the read-only fields).
+  // SpscCursor's four indices each have alignas(kCacheLineSize), so the whole object must occupy at
+  // least 4 cache lines (plus the one for the read-only fields).
   CHECK(sizeof(tetherkitnext::SpscCursor) >= 4 * kCacheLineSize);
   CHECK(base % kCacheLineSize == 0);
 }
 
-TEST_CASE("单生产者单消费者并发搬运不丢不重不乱序") {
+TEST_CASE("single producer / single consumer: nothing lost, duplicated or reordered") {
   constexpr std::uint64_t kTotal = 200'000;
   SpscRing<Payload> ring(1024);
 
@@ -114,7 +117,8 @@ TEST_CASE("单生产者单消费者并发搬运不丢不重不乱序") {
   while (expected < kTotal) {
     Payload out{};
     if (ring.TryPop(out)) {
-      // The order must be strictly increasing (FIFO), and the content must be self-consistent with the sequence number (no tearing).
+      // The order must be strictly increasing (FIFO), and the content must be self-consistent with
+      // the sequence number (no tearing).
       if (out.sequence != expected || out.checksum != Checksum(out.sequence)) {
         corrupted.store(true, std::memory_order_relaxed);
         break;

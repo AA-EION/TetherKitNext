@@ -2,29 +2,15 @@ import Foundation
 import ServiceManagement
 import TetherKitNextIPC
 
-/// Registers the privileged daemon with launchd through SMAppService.
+/// Registers the privileged daemon with launchd through SMAppService (macOS 13+).
 ///
-/// ★ Why SMAppService ★
-///
-///   The previous installer ran a setuid-root copy of the helper through
-///   AuthorizationExecuteWithPrivileges (deprecated since macOS 10.7, looked up
-///   via dlsym) and copied binaries into /Library. SMAppService (macOS 13+) is
-///   Apple's supported mechanism for this:
-///     * the daemon runs in place from the signed, notarized app bundle —
-///       nothing root-owned is copied anywhere, so there is no install/upgrade
-///       drift between the app and the daemon;
-///     * the user approves it once in System Settings › Login Items, and can
-///       see and revoke it there;
-///     * uninstalling the app (dragging it to the Trash) removes the daemon.
-///
-///   The old doc (GUI-SPIKE §3.3) rejected SMAppService because source builds
-///   produce a different cdhash on every machine. That constraint went away
-///   with the move to a signed DMG distribution.
+/// The daemon runs in place from the signed, notarized app bundle, so nothing root-owned is copied anywhere
+/// and the app and daemon cannot drift apart. The user approves it once in System Settings › Login Items,
+/// where it can be seen and revoked, and removing the app (dragging it to the Trash) removes the daemon.
 enum HelperInstaller {
     enum Failure: LocalizedError {
-        /// Running from the DMG or from an App Translocation mount. launchd
-        /// refuses bundles on read-only/randomized paths, and a daemon pointing
-        /// into a DMG would vanish on eject anyway.
+        /// Running from the DMG or from an App Translocation mount. launchd refuses bundles on read-only or
+        /// randomized paths, and a daemon pointing into a DMG would vanish on eject anyway.
         case mustMoveToApplications
         case registrationFailed(String)
 
@@ -56,29 +42,43 @@ enum HelperInstaller {
 
     /// Registers (or re-registers) the daemon.
     ///
-    /// Returns normally when the daemon is enabled *or* awaiting approval; the
-    /// caller checks `needsApproval` and guides the user to System Settings.
+    /// Returns normally when the daemon is enabled or awaiting approval; the caller checks `needsApproval` and
+    /// guides the user to System Settings.
     static func register() throws {
         if let problem = locationProblem { throw problem }
+        clearQuarantineOnDaemonPlist()
         do {
             try service.register()
         } catch {
-            // "Operation not permitted" here means "registered, awaiting user
-            // approval" — not a failure from the user's point of view.
+            // "Operation not permitted" here means "registered, awaiting user approval", which is not a failure from
+            // the user's point of view.
             if status == .requiresApproval || status == .enabled { return }
             throw Failure.registrationFailed(error.localizedDescription)
         }
     }
 
-    /// Restarts the daemon from the current app bundle, e.g. after the app was
-    /// replaced by a newer version while the old daemon kept running.
+    /// Removes `com.apple.quarantine` from the bundled LaunchDaemon plist.
     ///
-    /// `unregister()` returns before launchd has finished removing the job,
-    /// and a `register()` issued in that window fails with "Operation not
-    /// permitted" and leaves the daemon unregistered: the first click on
-    /// Restart failed and the app fell back to the setup steps, while a second
-    /// click, a moment later, worked. So wait for the removal to show in the
-    /// status, and retry registering for a few seconds.
+    /// macOS 27 release notes (166415497): launchd no longer loads property lists that carry the quarantine
+    /// attribute, and a DMG download marks every file in the bundle. Whether SMAppService plists of notarized
+    /// apps are exempt is undocumented, so the attribute is dropped from this one file before registering.
+    /// Extended attributes are not part of the code signature, and Gatekeeper has already assessed the app by
+    /// the time it runs. Best effort: errors are ignored (the file may be read-only or carry no attribute).
+    static func clearQuarantineOnDaemonPlist() {
+        let plist = Bundle.main.bundleURL
+            .appendingPathComponent("Contents/Library/LaunchDaemons")
+            .appendingPathComponent(HelperConstants.daemonPlistName)
+        _ = plist.withUnsafeFileSystemRepresentation { path in
+            path.map { removexattr($0, "com.apple.quarantine", XATTR_NOFOLLOW) }
+        }
+    }
+
+    /// Restarts the daemon from the current app bundle, e.g. after the app was replaced by a newer version while
+    /// the old daemon kept running.
+    ///
+    /// `unregister()` returns before launchd has finished removing the job, and a `register()` issued in that
+    /// window fails with "Operation not permitted" and leaves the daemon unregistered. So wait for the removal
+    /// to show in the status, and retry registering for a few seconds.
     static func reregister() async throws {
         if let problem = locationProblem { throw problem }
         try? await service.unregister()
@@ -119,7 +119,7 @@ enum HelperInstaller {
 enum CommandLineToolState: Equatable {
     case notInstalled
     case installed
-    /// Something else occupies the path (another copy of TetherKitNext, Homebrew).
+    /// Something else occupies the path (another copy of TetherKitNext or another tool).
     case occupied(String)
 
     static var current: CommandLineToolState {

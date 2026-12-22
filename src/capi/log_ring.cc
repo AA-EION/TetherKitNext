@@ -1,9 +1,10 @@
-// Log capture: buffers the library's internal log lines for the GUI to poll and take away.
+// Log capture: buffers the library's internal log lines for the GUI to poll and drain.
 //
-// Why not pass through to Swift via a callback: logs come up from the libusb event thread, the control thread and the two data-path
-// threads, and are produced **inside** the log mutex. Running a Swift closure in that context
-// would require cross-thread marshaling and would also carry the landmine of "the closure accidentally logs again -> self-wait deadlock".
-// Buffer + polling eliminates both problems at once.
+// Why not pass through to Swift via a callback: logs come up from the libusb event thread, the
+// control thread and the two data-path threads, and are produced **inside** the log mutex. Running
+// a Swift closure in that context would require cross-thread marshaling and would also carry the
+// landmine of "the closure accidentally logs again -> self-wait deadlock". Buffer + polling
+// eliminates both problems at once.
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -21,19 +22,22 @@ using tetherkitnext::capi::WallNanos;
 
 /// Ring buffer capacity.
 ///
-/// Basis for 256: the GUI pulls every 500 ms, while the library writes only one statistics line every 5 seconds in steady state.
-/// 256 entries are enough to withstand the dense burst of logs from the startup sequence (about 30 lines) and any sudden warnings,
-/// while keeping resident memory at 256 x 552 B ~= 138 KiB.
+/// Basis for 256: the GUI pulls every 500 ms, while the library writes only one statistics line
+/// every 5 seconds in steady state. 256 entries are enough to withstand the dense burst of logs
+/// from the startup sequence (about 30 lines) and any sudden warnings, while keeping resident
+/// memory at 256 x 552 B ~= 138 KiB.
 constexpr std::size_t kLogRingCapacity = 256;
 
-/// A fixed-size ring buffer. When full it drops the **oldest** -- when the host is stuck, the latest scene is more useful than the beginning.
+/// A fixed-size ring buffer. When full it drops the **oldest**: when the host is stuck, the latest
+/// scene is more useful than the beginning.
 class LogRing {
  public:
   void Push(tk_log_level_t level, std::string_view thread_name,
             std::string_view message) noexcept {
     const std::lock_guard<std::mutex> guard(mutex_);
     if (count_ == kLogRingCapacity) {
-      // Overwrite the oldest entry: advance the read pointer, which logically amounts to dropping it.
+      // Overwrite the oldest entry: advance the read pointer, which logically amounts to dropping
+      // it.
       head_ = (head_ + 1) % kLogRingCapacity;
       --count_;
       ++dropped_;
@@ -81,8 +85,9 @@ class LogRing {
   std::uint64_t dropped_ = 0;
 };
 
-/// Process-wide singleton. A function-local static rather than a global object, to avoid static initialization order problems --
-/// the log sink may be triggered during the static construction of any translation unit.
+/// Process-wide singleton. A function-local static rather than a global object, to avoid static
+/// initialization order problems; the log sink may be triggered during the static construction of
+/// any translation unit.
 LogRing& Ring() noexcept {
   static LogRing ring;
   return ring;
@@ -90,8 +95,8 @@ LogRing& Ring() noexcept {
 
 /// The callback installed for tetherkitnext::SetLogSink.
 ///
-/// It runs inside the log mutex, so the implementation may only do "copy + take one lock of its own",
-/// and must never log again (a self-wait deadlock).
+/// It runs inside the log mutex, so the implementation may only do "copy + take one lock of its
+/// own", and must never log again (a self-wait deadlock).
 void SinkTrampoline(tetherkitnext::LogLevel level, std::string_view thread_name,
                     std::string_view message, void* /*user*/) noexcept {
   Ring().Push(static_cast<tk_log_level_t>(level), thread_name, message);
@@ -114,11 +119,12 @@ void tk_enable_log_capture(bool enabled) {
 
   // The order matters: **first** remove the log sink, **then** clear the buffer.
   //
-  // Reversed, a thread that was logging before the removal would stuff a new record into the just-cleared buffer,
-  // and after capture is turned off a few leftovers would remain instead.
+  // Reversed, a thread that was logging before the removal would stuff a new record into the
+  // just-cleared buffer, and after capture is turned off a few leftovers would remain instead.
   //
-  // Also, LogRing's lock is deliberately not held here while calling SetLogSink -- SetLogSink needs to take the log
-  // mutex, while the log sink path is "log lock -> LogRing lock", and holding locks in the reverse order would form a lock-order inversion.
+  // Also, LogRing's lock is not held here while calling SetLogSink; SetLogSink needs to take the
+  // log mutex, while the log sink path is "log lock -> LogRing lock", and holding locks in the
+  // reverse order would form a lock-order inversion.
   tetherkitnext::SetLogSink(nullptr, nullptr);
   Ring().Clear();
 }
